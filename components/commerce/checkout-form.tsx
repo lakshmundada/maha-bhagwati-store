@@ -4,34 +4,70 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { checkoutErrors, checkoutFields } from "@/lib/commerce/checkout";
 import { useCart } from "@/components/store/CartProvider";
+import { checkCart } from "@/app/(store)/checkout/actions";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 
 export function CheckoutForm() {
   const { isHydrated, items, subtotal } = useCart();
   const [errors, setErrors] = useState<ReturnType<typeof checkoutErrors>>({});
-  const [validated, setValidated] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [check, setCheck] = useState<{ cart: string; messages: string[]; error: boolean } | null>(null);
+  const cartFingerprint = JSON.stringify(items.map(({ variantId, quantity, price }) => [variantId, quantity, price]));
+  const latestCheck = check?.cart === cartFingerprint ? check : null;
   const canEnterDetails = isHydrated && items.length > 0;
 
-  function validate(event: FormEvent<HTMLFormElement>) {
+  async function validate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canEnterDetails) return;
-    const issues = checkoutErrors(new FormData(event.currentTarget));
+    if (!canEnterDetails || checking) return;
+    setCheck(null);
+    // The preview form has unnamed inputs so a native submit cannot send contact details.
+    const values = new FormData();
+    for (const { name } of checkoutFields) {
+      const input = event.currentTarget.querySelector<HTMLInputElement>(`#checkout-${name}`);
+      if (input) values.set(name, input.value);
+    }
+    const issues = checkoutErrors(values);
     setErrors(issues);
     const first = checkoutFields.find(({ name }) => issues[name]);
-    if (first) event.currentTarget.querySelector<HTMLElement>(`#checkout-${first.name}`)?.focus();
-    setValidated(!first);
+    if (first) {
+      event.currentTarget.querySelector<HTMLElement>(`#checkout-${first.name}`)?.focus();
+      return;
+    }
+    setChecking(true);
+    try {
+      const result = await checkCart(items.map(({ variantId, quantity }) => ({ variantId, quantity })));
+      if (result.status !== "checked") throw new Error("Cart check unavailable");
+      const listed = new Map(items.map((item) => [item.variantId, item]));
+      const messages = result.items.flatMap((line) => {
+        const item = listed.get(line.variantId);
+        if (!item) return [];
+        if (!line.available || line.price === null) return [`${item.name} (${item.weightLabel}) is unavailable in the requested quantity.`];
+        if (line.price !== item.price) return [`${item.name} (${item.weightLabel}) now costs ${rupees.format(line.price)} per pack.`];
+        return [];
+      });
+      setCheck({
+        cart: cartFingerprint,
+        error: messages.length > 0,
+        messages: messages.length ? [...messages, "Review your cart against the catalog. No cart items were changed."] :
+          ["Your details passed validation, and catalog prices and quantities matched at the time of the check. Delivery charges and order placement are still unavailable."],
+      });
+    } catch {
+      setCheck({ cart: cartFingerprint, error: true, messages: ["Cart availability could not be checked. Please try again."] });
+    } finally {
+      setChecking(false);
+    }
   }
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-      <form method="post" noValidate onSubmit={validate} onChange={() => setValidated(false)} className="rounded-xl border border-stone-200 bg-white p-4 sm:p-6">
-        <fieldset disabled={!canEnterDetails} className="grid min-w-0 gap-4 sm:grid-cols-2">
+      <form method="post" noValidate onSubmit={validate} onChange={() => setCheck(null)} className="rounded-xl border border-stone-200 bg-white p-4 sm:p-6">
+        <fieldset disabled={!canEnterDetails || checking} className="grid min-w-0 gap-4 sm:grid-cols-2">
           <legend className="mb-4 text-lg font-semibold">Contact and delivery details</legend>
           {checkoutFields.map((field) => (
             <div key={field.name} className={field.name.startsWith("line") ? "sm:col-span-2" : undefined}>
               <label className="block text-sm font-semibold" htmlFor={`checkout-${field.name}`}>{field.label}</label>
-              <input id={`checkout-${field.name}`} name={field.name} type={"type" in field ? field.type : "text"}
+              <input id={`checkout-${field.name}`} type={"type" in field ? field.type : "text"}
                 required={field.name !== "line2"} autoComplete={field.autoComplete} maxLength={field.maxLength}
                 inputMode={field.name === "pincode" ? "numeric" : undefined}
                 aria-invalid={Boolean(errors[field.name])} aria-describedby={errors[field.name] ? `checkout-error-${field.name}` : undefined}
@@ -39,9 +75,11 @@ export function CheckoutForm() {
               {errors[field.name] && <p id={`checkout-error-${field.name}`} className="mt-1 text-sm text-red-800">{errors[field.name]}</p>}
             </div>
           ))}
-          <button className="min-h-11 justify-self-start rounded-lg border border-stone-300 px-4 text-sm font-semibold disabled:text-stone-500">Check details</button>
+          <button className="min-h-11 justify-self-start rounded-lg border border-stone-300 px-4 text-sm font-semibold disabled:text-stone-500">{checking ? "Checking cart…" : "Check details and cart"}</button>
         </fieldset>
-        {validated && <p role="status" className="mt-3 text-sm text-stone-700">Your details passed validation. Delivery serviceability still needs to be confirmed.</p>}
+        {latestCheck && <ul role={latestCheck.error ? "alert" : "status"} className={`mt-3 space-y-1 text-sm ${latestCheck.error ? "text-red-800" : "text-stone-700"}`}>
+          {latestCheck.messages.map((message) => <li key={message}>{message}</li>)}
+        </ul>}
       </form>
       <section aria-labelledby="checkout-summary" className="self-start rounded-xl border border-stone-200 bg-white p-4 sm:p-6">
         <h2 id="checkout-summary" className="text-lg font-semibold">Order summary</h2>

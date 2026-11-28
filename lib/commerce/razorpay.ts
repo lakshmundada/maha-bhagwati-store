@@ -17,6 +17,29 @@ export function verifyWebhookSignature(rawBody: Uint8Array, signature: string, w
   return verifyHmac(rawBody, signature, webhookSecret);
 }
 
+export function verifiedCapturedPayment(
+  rawBody: Uint8Array,
+  signature: string,
+  webhookSecret: string,
+  order: { providerOrderId: string; amountPaise: number },
+) {
+  if (!/^order_[a-z\d]+$/i.test(order.providerOrderId) || !Number.isSafeInteger(order.amountPaise) ||
+      order.amountPaise <= 0 || rawBody.byteLength > 256 * 1024 ||
+      !verifyWebhookSignature(rawBody, signature, webhookSecret)) return null;
+
+  try {
+    const body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBody));
+    const payment = body?.payload?.payment?.entity;
+    if (body?.event !== "payment.captured" || payment?.status !== "captured" ||
+        payment.captured !== true || payment.order_id !== order.providerOrderId ||
+        payment.amount !== order.amountPaise || payment.currency !== "INR" ||
+        typeof payment.id !== "string" || !/^pay_[a-z\d]+$/i.test(payment.id)) return null;
+    return { paymentId: payment.id as string, providerOrderId: order.providerOrderId, amountPaise: order.amountPaise };
+  } catch {
+    return null;
+  }
+}
+
 // Call only after persisting an authorized order and claiming its payment attempt.
 export async function createRazorpayTestOrder({ amountPaise, receipt }: { amountPaise: number; receipt: string }) {
   const keyId = process.env.RAZORPAY_KEY_ID;

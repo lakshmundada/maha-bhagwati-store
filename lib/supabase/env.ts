@@ -49,8 +49,12 @@ function isHttpUrl(value: string): boolean {
 }
 
 function isPublicSupabaseKey(value: string): boolean {
-  return (
-    /^sb_publishable_[A-Za-z0-9_-]+$/.test(value) ||
-    /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value)
-  );
+  if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(value)) return true;
+  if (!/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value)) return false;
+  try {
+    const payload = value.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(payload))?.role === "anon";
+  } catch {
+    return false;
+  }
 }
