@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import ProductCatalog from "@/components/store/ProductCatalog";
 import { getSupabaseEnvironment } from "@/lib/supabase/env";
 import type { Database, ProductWithVariants } from "@/types/database";
+import { catalogProduct } from "@/lib/commerce/catalog";
 
 export default function StoreHomePage() {
   return (
@@ -119,12 +120,7 @@ async function loadCatalog(
 
     return {
       status: "success",
-      products: products.map((product) => ({
-        ...product,
-        product_variants: [...product.product_variants].sort(
-          (first, second) => first.price - second.price,
-        ),
-      })),
+      products: products.map(catalogProduct),
     };
   } catch (error) {
     console.error("Unexpected error while loading the store catalog:", error);

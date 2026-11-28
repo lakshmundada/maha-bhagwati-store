@@ -1,26 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { checkoutErrors, checkoutFields } from "@/lib/commerce/checkout";
 import { useCart } from "@/components/store/CartProvider";
-import { checkCart } from "@/app/(store)/checkout/actions";
+import { checkCart, placeCod, quoteCod } from "@/app/(store)/checkout/actions";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 
-export function CheckoutForm() {
-  const { isHydrated, items, subtotal } = useCart();
+export function CheckoutForm({ codEnabled = false }: { codEnabled?: boolean }) {
+  const { isHydrated, items, subtotal, clearCart } = useCart();
   const [errors, setErrors] = useState<ReturnType<typeof checkoutErrors>>({});
   const [checking, setChecking] = useState(false);
   const [check, setCheck] = useState<{ cart: string; messages: string[]; error: boolean } | null>(null);
+  const [quote, setQuote] = useState<{ cart: string; contact: Record<string, string>; subtotal: number; shipping_fee: number; total_amount: number }>();
+  const [placed, setPlaced] = useState<{ reference: string; trackingCode: string }>();
+  const [placing, setPlacing] = useState(false);
+  const orderAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const cartFingerprint = JSON.stringify(items.map(({ variantId, quantity, price }) => [variantId, quantity, price]));
   const latestCheck = check?.cart === cartFingerprint ? check : null;
+  const currentQuote = quote?.cart === cartFingerprint ? quote : undefined;
+  const orderLines = items.map(({ variantId, quantity, price }) => ({ variantId, quantity, expectedPrice: price }));
   const canEnterDetails = isHydrated && items.length > 0;
 
   async function validate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canEnterDetails || checking) return;
     setCheck(null);
+    setQuote(undefined);
     // The preview form has unnamed inputs so a native submit cannot send contact details.
     const values = new FormData();
     for (const { name } of checkoutFields) {
@@ -46,6 +53,15 @@ export function CheckoutForm() {
         if (line.price !== item.price) return [`${item.name} (${item.weightLabel}) now costs ${rupees.format(line.price)} per pack.`];
         return [];
       });
+      if (!messages.length && codEnabled) {
+        const contact = Object.fromEntries(checkoutFields.map(({ name }) => [name, String(values.get(name) ?? "").trim()]));
+        const amount = await quoteCod(orderLines, contact.pincode);
+        if (amount) {
+          setQuote({ ...amount, cart: cartFingerprint, contact });
+          return;
+        }
+        messages.push("A cash-on-delivery quote is unavailable for this cart and pincode.");
+      }
       setCheck({
         cart: cartFingerprint,
         error: messages.length > 0,
@@ -59,10 +75,45 @@ export function CheckoutForm() {
     }
   }
 
+  async function submitOrder() {
+    if (!currentQuote || placing || checking) return;
+    const fingerprint = JSON.stringify([cartFingerprint, currentQuote.contact, currentQuote.total_amount]);
+    if (orderAttempt.current && orderAttempt.current.fingerprint !== fingerprint) {
+      setCheck({ cart: cartFingerprint, error: true, messages: ["An earlier order attempt is unresolved. Retry with the same details to avoid duplicate orders."] });
+      return;
+    }
+    const attempt = orderAttempt.current ?? { fingerprint, key: crypto.randomUUID() };
+    orderAttempt.current = attempt;
+    setPlacing(true);
+    setCheck(null);
+    try {
+      const result = await placeCod(orderLines, currentQuote.contact, currentQuote.total_amount, attempt.key);
+      if (result?.status === "placed") {
+        setPlaced(result);
+        orderAttempt.current = null;
+        clearCart();
+      } else if (result?.status === "changed") {
+        orderAttempt.current = null;
+        setQuote(undefined);
+        setCheck({ cart: cartFingerprint, error: true, messages: ["Price, stock or delivery changed. Review your cart and request a new quote."] });
+      } else throw new Error("Order confirmation unavailable");
+    } catch {
+      setCheck({ cart: cartFingerprint, error: true, messages: ["We could not confirm the order. Retry with the same details to avoid duplicate orders."] });
+    } finally { setPlacing(false); }
+  }
+
+  if (placed) return <section className="space-y-3 rounded-xl border border-green-200 bg-white p-5" aria-live="polite">
+    <h2 className="text-xl font-semibold">Cash-on-delivery order placed</h2>
+    <p>Order reference: <strong>{placed.reference}</strong></p>
+    <p className="break-all">Private tracking code: <strong>{placed.trackingCode}</strong></p>
+    <p className="text-sm">Save both values to track your order. Keep the code private.</p>
+    <Link className="font-semibold text-amber-800" href="/orders">Track your order</Link>
+  </section>;
+
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-      <form method="post" noValidate onSubmit={validate} onChange={() => setCheck(null)} className="rounded-xl border border-stone-200 bg-white p-4 sm:p-6">
-        <fieldset disabled={!canEnterDetails || checking} className="grid min-w-0 gap-4 sm:grid-cols-2">
+      <form method="post" noValidate onSubmit={validate} onChange={() => { setCheck(null); setQuote(undefined); }} className="rounded-xl border border-stone-200 bg-white p-4 sm:p-6">
+        <fieldset disabled={!canEnterDetails || checking || placing} className="grid min-w-0 gap-4 sm:grid-cols-2">
           <legend className="mb-4 text-lg font-semibold">Contact and delivery details</legend>
           {checkoutFields.map((field) => (
             <div key={field.name} className={field.name.startsWith("line") ? "sm:col-span-2" : undefined}>
@@ -96,12 +147,12 @@ export function CheckoutForm() {
           ))}</ul>
         ) : <p className="mt-3 text-sm text-stone-600">Your cart is empty.</p> : <p role="status" className="mt-3 text-sm text-stone-600">Loading your cart…</p>}
         <dl className="mt-4 grid grid-cols-2 gap-2 border-y border-stone-200 py-3 text-sm">
-          <dt>Estimated subtotal</dt><dd className="text-right">{isHydrated ? rupees.format(subtotal) : "Unavailable"}</dd>
-          <dt>Shipping</dt><dd className="text-right">Unavailable</dd>
-          <dt className="font-semibold">Final payable</dt><dd className="text-right font-semibold">Unavailable</dd>
+          <dt>{currentQuote ? "Subtotal" : "Estimated subtotal"}</dt><dd className="text-right">{isHydrated ? rupees.format(currentQuote?.subtotal ?? subtotal) : "Unavailable"}</dd>
+          <dt>Shipping</dt><dd className="text-right">{currentQuote ? rupees.format(currentQuote.shipping_fee) : "Unavailable"}</dd>
+          <dt className="font-semibold">Final payable</dt><dd className="text-right font-semibold">{currentQuote ? rupees.format(currentQuote.total_amount) : "Unavailable"}</dd>
         </dl>
-        <p className="mt-3 text-sm text-stone-600">Prices and stock require confirmation before ordering. Online payment and delivery quotes are currently unavailable.</p>
-        <button disabled type="button" className="mt-4 min-h-11 w-full rounded-lg bg-stone-200 px-4 text-sm font-semibold text-stone-600">Place order</button>
+        <p className="mt-3 text-sm text-stone-600">{codEnabled ? "Payment method: cash on delivery. Stock and prices are checked again when you order." : "Prices and stock require confirmation before ordering. Online payment and delivery quotes are currently unavailable."}</p>
+        <button disabled={!currentQuote || checking || placing} type="button" onClick={submitOrder} className="mt-4 min-h-11 w-full rounded-lg bg-amber-800 px-4 text-sm font-semibold text-white disabled:bg-stone-200 disabled:text-stone-600">{placing ? "Placing order…" : "Place order"}</button>
         <Link href="/" className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#92400e] hover:underline">Continue shopping</Link>
       </section>
     </div>

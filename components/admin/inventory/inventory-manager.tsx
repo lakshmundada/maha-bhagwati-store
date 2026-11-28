@@ -53,7 +53,7 @@ export function InventoryManager({ state, scope, threshold, createHref, editHref
   threshold: number;
   createHref: string;
   editHref: string;
-  examplesHref: string;
+  examplesHref?: string;
   backHref?: string;
   examples?: boolean;
 }) {
@@ -86,7 +86,7 @@ export function InventoryManager({ state, scope, threshold, createHref, editHref
       {(backHref || examples) && (
         <div className="mt-2 flex flex-wrap gap-x-4">
           {backHref && <TextAction href={backHref}>Back to product</TextAction>}
-          <TextAction href={examplesHref}>{scope ? "All inventory examples" : "Back to inventory"}</TextAction>
+          {examplesHref && <TextAction href={examplesHref}>{scope ? "All inventory examples" : "Back to inventory"}</TextAction>}
         </div>
       )}
       <dl className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -101,7 +101,7 @@ export function InventoryManager({ state, scope, threshold, createHref, editHref
         ))}
       </dl>
       <SectionCard title="Variants" icon="inventory" className="mt-5"
-        action={!examples && <TextAction href={examplesHref}>View synthetic examples</TextAction>}>
+        action={!examples && examplesHref && <TextAction href={examplesHref}>View synthetic examples</TextAction>}>
         <fieldset disabled={!rows} className="grid min-w-0 gap-3 border-b border-stone-200 p-4 sm:grid-cols-2 xl:grid-cols-4">
           <legend className="sr-only">Inventory filters</legend>
           <label className="min-w-0 text-sm font-semibold">Search variants
@@ -138,7 +138,7 @@ export function InventoryManager({ state, scope, threshold, createHref, editHref
             </div>}
         </>}
       </SectionCard>
-      {examples && !scope && <nav aria-label="Example inventory states" className="mt-4 flex flex-wrap gap-x-3">
+      {examples && !scope && examplesHref && <nav aria-label="Example inventory states" className="mt-4 flex flex-wrap gap-x-3">
         <TextAction href={`${examplesHref}/examples/loading`}>Loading example</TextAction>
         <TextAction href={`${examplesHref}/examples/empty`}>Empty example</TextAction>
         <TextAction href={`${examplesHref}/examples/error`}>Error example</TextAction>

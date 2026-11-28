@@ -16,7 +16,7 @@ function Brand() {
   );
 }
 
-function Navigation({ active }: { active: AdminSection }) {
+function Navigation({ active, connected }: { active: AdminSection; connected: boolean }) {
   return (
     <nav aria-label="Admin sections" className="space-y-6">
       {[
@@ -28,7 +28,7 @@ function Navigation({ active }: { active: AdminSection }) {
           <ul className="space-y-1">
             {links.map(({ id, title, icon }) => (
               <li key={id}>
-                <Link href={previewHref(id)} aria-current={active === id ? "page" : undefined} className="flex min-h-11 items-center gap-3 rounded-lg border border-transparent px-3 text-sm font-medium text-[#eaded0] hover:bg-[#45362b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f6c278] aria-[current=page]:border-[#845d39] aria-[current=page]:bg-[#503927] aria-[current=page]:text-[#ffe2b9]">
+                <Link href={connected ? (id === "dashboard" ? "/admin" : `/admin/${id}`) : previewHref(id)} aria-current={active === id ? "page" : undefined} className="flex min-h-11 items-center gap-3 rounded-lg border border-transparent px-3 text-sm font-medium text-[#eaded0] hover:bg-[#45362b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f6c278] aria-[current=page]:border-[#845d39] aria-[current=page]:bg-[#503927] aria-[current=page]:text-[#ffe2b9]">
                   <Icon name={icon} className="size-[18px] shrink-0" />
                   {title}
                 </Link>
@@ -41,13 +41,13 @@ function Navigation({ active }: { active: AdminSection }) {
   );
 }
 
-export function AdminShell({ active, title, children }: { active: AdminSection; title: string; children: ReactNode }) {
+export function AdminShell({ active, title, children, connected = false }: { active: AdminSection; title: string; children: ReactNode; connected?: boolean }) {
   return (
     <div className="min-h-dvh bg-[#f8f5ef] font-sans text-[#30251e] lg:grid lg:grid-cols-[236px_minmax(0,1fr)]">
       <a href="#admin-main" className="sr-only z-50 rounded-lg bg-white p-3 font-semibold focus:not-sr-only focus:absolute focus:top-2 focus:left-2">Skip to content</a>
       <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:overflow-y-auto bg-[#30241d] px-4 py-6 text-white">
         <div className="mb-8 px-2"><Brand /></div>
-        <Navigation active={active} />
+        <Navigation active={active} connected={connected} />
         <div className="mt-auto border-t border-[#59463a] pt-3 pb-9">
           <Link href="/" className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-[#eaded0] hover:bg-[#45362b] focus-visible:outline-2 focus-visible:outline-[#f6c278]">
             <Icon name="external" className="size-4" /> View storefront
@@ -59,7 +59,7 @@ export function AdminShell({ active, title, children }: { active: AdminSection; 
           <div className="flex min-w-0 items-center gap-2 sm:gap-4">
             <MobileNavigation>
               <Brand />
-              <div className="mt-8"><Navigation active={active} /></div>
+              <div className="mt-8"><Navigation active={active} connected={connected} /></div>
               <Link href="/" className="mt-5 flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-[#eaded0] hover:bg-[#45362b] focus-visible:outline-2 focus-visible:outline-[#f6c278]">
                 <Icon name="external" className="size-4" /> View storefront
               </Link>
@@ -67,8 +67,8 @@ export function AdminShell({ active, title, children }: { active: AdminSection; 
             <p className="text-sm font-semibold leading-tight"><span className="hidden text-stone-600 sm:inline">Workspace <span aria-hidden="true" className="mx-2 text-stone-400">/</span></span>{title}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-4">
-            <span className="rounded-full border border-[#ead5b3] bg-[#fff4df] px-2.5 py-1 text-xs font-semibold text-[#754319]">Development preview</span>
-            <Link href={previewHref("account")} aria-label="Account preview" className="grid size-11 place-items-center rounded-full border border-[#e7dfd4] bg-white text-[#634632] hover:bg-[#f5ebdd] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#835027]">
+            {!connected && <span className="rounded-full border border-[#ead5b3] bg-[#fff4df] px-2.5 py-1 text-xs font-semibold text-[#754319]">Development preview</span>}
+            <Link href={connected ? "/admin/account" : previewHref("account")} aria-label={connected ? "Account" : "Account preview"} className="grid size-11 place-items-center rounded-full border border-[#e7dfd4] bg-white text-[#634632] hover:bg-[#f5ebdd] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#835027]">
               <Icon name="account" className="size-[18px]" />
             </Link>
           </div>

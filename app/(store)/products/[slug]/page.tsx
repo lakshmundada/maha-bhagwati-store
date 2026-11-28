@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import ProductDetailClient from "@/components/store/ProductDetailClient";
 import { getSupabaseEnvironment } from "@/lib/supabase/env";
 import type { Database, ProductWithVariants } from "@/types/database";
+import { catalogProduct } from "@/lib/commerce/catalog";
 
 export default function ProductPage({
   params,
@@ -73,12 +74,7 @@ async function loadProduct(
       return null;
     }
 
-    return {
-      ...product,
-      product_variants: [...product.product_variants].sort(
-        (first, second) => first.price - second.price,
-      ),
-    };
+    return catalogProduct(product);
   } catch (error) {
     console.error("Unexpected error while loading product details:", error);
     return null;

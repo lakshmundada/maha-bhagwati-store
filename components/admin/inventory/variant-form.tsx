@@ -8,12 +8,13 @@ import { primaryButton, productInput, secondaryButton } from "../products/styles
 import { parseStock, stockStatus, validateVariant, variantDraft, type InventoryProduct, type VariantDraft } from "./inventory-model";
 import { StockBadge } from "./stock-badge";
 
-export function VariantForm({ products, scope, variant, threshold, cancelHref }: {
+export function VariantForm({ products, scope, variant, threshold, cancelHref, saveAction }: {
   products: readonly InventoryProduct[];
   scope?: InventoryProduct;
   variant?: ProductVariant;
   threshold: number;
   cancelHref: string;
+  saveAction?: (draft: VariantDraft) => Promise<string | null>;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState(() => variantDraft(scope?.id ?? "", variant));
@@ -24,6 +25,8 @@ export function VariantForm({ products, scope, variant, threshold, cancelHref }:
   const cancelButton = useRef<HTMLButtonElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
   const initial = variantDraft(scope?.id ?? "", variant);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
   const dirty = (Object.keys(initial) as (keyof VariantDraft)[]).some((field) => initial[field] !== draft[field]);
   const errors = checked ? validateVariant(draft, products) : {};
   const proposed = parseStock(draft.stock_qty);
@@ -46,13 +49,26 @@ export function VariantForm({ products, scope, variant, threshold, cancelHref }:
     setValidated(false);
   }
 
-  function validate(event: FormEvent<HTMLFormElement>) {
+  async function validate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setChecked(true);
     const issues = validateVariant(draft, products);
     const invalid = form.current?.querySelectorAll<HTMLElement>("input, select");
     Array.from(invalid ?? []).find((field) => Object.keys(issues).some((key) => field.id === `variant-${key}`))?.focus();
-    setValidated(Object.keys(issues).length === 0);
+    const valid = Object.keys(issues).length === 0;
+    if (!saveAction) { setValidated(valid); return; }
+    if (!valid || saving) return;
+    setSaving(true);
+    setSaveError(undefined);
+    try {
+      const error = await saveAction(draft);
+      if (error) setSaveError(error);
+      else { router.push(cancelHref); router.refresh(); }
+    } catch {
+      setSaveError("Variant could not be saved.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   function fieldProps(name: keyof VariantDraft) {
@@ -81,8 +97,9 @@ export function VariantForm({ products, scope, variant, threshold, cancelHref }:
 
   return (
     <div className="font-sans text-stone-800">
-      <PageHeader operational title={variant ? "Edit example variant" : "Add variant"} description={variant ? "Review pack size, pricing and stock for this synthetic variant." : "Create a temporary pack-size draft for an example product."} />
-      <AdminNotice>Development preview using synthetic products. Saving and stock updates require secure inventory access.</AdminNotice>
+      <PageHeader operational title={variant ? (saveAction ? "Edit variant" : "Edit example variant") : "Add variant"} description={saveAction ? "Manage pack size, price, and stock." : variant ? "Review pack size, pricing and stock for this synthetic variant." : "Create a temporary pack-size draft for an example product."} />
+      {!saveAction && <AdminNotice>Development preview using synthetic products. Saving and stock updates require secure inventory access.</AdminNotice>}
+      {saveError && <AdminNotice error>{saveError}</AdminNotice>}
       <form ref={form} noValidate onSubmit={validate} className="mt-5 grid gap-4">
         <SectionCard icon="products" title="Product and variant">
           <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-2">
@@ -139,8 +156,8 @@ export function VariantForm({ products, scope, variant, threshold, cancelHref }:
             if (dirty) setConfirmDiscard(true);
             else router.push(cancelHref);
           }}>Cancel</button>
-          <button type="submit" className={secondaryButton}>Validate draft</button>
-          <button type="button" disabled className={primaryButton}>Save variant</button>
+          {!saveAction && <button type="submit" className={secondaryButton}>Validate draft</button>}
+          <button type={saveAction ? "submit" : "button"} disabled={!saveAction || saving} className={primaryButton}>{saving ? "Saving…" : "Save variant"}</button>
         </div>
       </form>
     </div>

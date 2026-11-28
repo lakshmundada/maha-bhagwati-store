@@ -56,7 +56,7 @@ function ProductList({ rows, editBaseHref }: { rows: readonly ProductListRow[]; 
 export function ProductManager({ state, createHref, examplesHref, editBaseHref, examples = false }: {
   state: ProductListState;
   createHref: string;
-  examplesHref: string;
+  examplesHref?: string;
   editBaseHref?: string;
   examples?: boolean;
 }) {
@@ -91,7 +91,7 @@ export function ProductManager({ state, createHref, examplesHref, editBaseHref, 
           </div>
         ))}
       </dl>
-      <SectionCard title="Product catalog" icon="products" className="mt-5" action={<TextAction href={examplesHref}>{examples ? "Back to products" : "View synthetic examples"}</TextAction>}>
+      <SectionCard title="Product catalog" icon="products" className="mt-5" action={examplesHref && <TextAction href={examplesHref}>{examples ? "Back to products" : "View synthetic examples"}</TextAction>}>
         <fieldset disabled={!rows} className="grid min-w-0 gap-3 border-b border-stone-200 px-4 py-4 sm:grid-cols-2 sm:px-5 xl:grid-cols-[2fr_1fr_1fr]">
           <legend className="sr-only">Catalog filters</legend>
           <label className="block min-w-0 text-sm font-semibold sm:col-span-2 xl:col-span-1">Search products

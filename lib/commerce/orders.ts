@@ -1,6 +1,6 @@
 export const fulfillmentSteps = ["PLACED", "PACKED", "SHIPPED", "DELIVERED"] as const;
-export type FulfillmentStatus = (typeof fulfillmentSteps)[number] | "CANCELLED";
-export type PaymentStatus = "PENDING" | "PAID" | "FAILED" | "REFUNDED";
+export type FulfillmentStatus = (typeof fulfillmentSteps)[number] | "CANCELLED" | "UNKNOWN";
+export type PaymentStatus = "PENDING" | "PAID" | "FAILED" | "REFUNDED" | "UNKNOWN";
 
 export type TrackingDetails = {
   reference: string;
@@ -9,6 +9,7 @@ export type TrackingDetails = {
 };
 
 export type AdminOrder = TrackingDetails & {
+  id?: string;
   payment: PaymentStatus;
   customer: { name: string; email: string; phone: string; address: string };
   items: readonly { id: string; title: string; pack: string; quantity: number; unitPaise: number }[];
@@ -18,5 +19,6 @@ export type AdminOrder = TrackingDetails & {
 };
 
 export function nextFulfillment(status: FulfillmentStatus) {
-  return status === "CANCELLED" ? undefined : fulfillmentSteps[fulfillmentSteps.indexOf(status) + 1];
+  const current = fulfillmentSteps.findIndex((step) => step === status);
+  return current < 0 ? undefined : fulfillmentSteps[current + 1];
 }
