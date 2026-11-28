@@ -3,24 +3,15 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { checkoutErrors, checkoutFields } from "@/lib/commerce/checkout";
-import { formatPaise } from "@/lib/commerce/shipping";
+import { useCart } from "@/components/store/CartProvider";
 
-type SummaryLine = { id: string; name: string; pack: string; quantity: number; subtotalPaise: number; imageUrl: string | null };
-type CheckoutCart =
-  | { status: "unavailable" | "loading" | "error" | "stale" }
-  | { status: "ready"; lines: readonly SummaryLine[]; subtotalPaise: number };
+const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 
-const cartMessages = {
-  unavailable: "We can’t load your cart here yet.",
-  loading: "Loading your cart…",
-  error: "Your cart could not be loaded. Return to the store and try again.",
-  stale: "Prices or availability changed. Review your cart before continuing.",
-};
-
-export function CheckoutForm({ cart }: { cart: CheckoutCart }) {
+export function CheckoutForm() {
+  const { isHydrated, items, subtotal } = useCart();
   const [errors, setErrors] = useState<ReturnType<typeof checkoutErrors>>({});
   const [validated, setValidated] = useState(false);
-  const canEnterDetails = cart.status === "ready" && cart.lines.length > 0;
+  const canEnterDetails = isHydrated && items.length > 0;
 
   function validate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,24 +45,24 @@ export function CheckoutForm({ cart }: { cart: CheckoutCart }) {
       </form>
       <section aria-labelledby="checkout-summary" className="self-start rounded-xl border border-stone-200 bg-white p-4 sm:p-6">
         <h2 id="checkout-summary" className="text-lg font-semibold">Order summary</h2>
-        {cart.status === "ready" ? cart.lines.length ? (
-          <ul className="mt-3 divide-y divide-stone-200">{cart.lines.map((line) => (
-            <li key={line.id} className="flex gap-3 py-3 text-sm">
+        {isHydrated ? items.length ? (
+          <ul className="mt-3 divide-y divide-stone-200">{items.map((line) => (
+            <li key={line.variantId} className="flex gap-3 py-3 text-sm">
               {line.imageUrl && (
                 // eslint-disable-next-line @next/next/no-img-element -- Images are supplied by the storefront adapter.
                 <img src={line.imageUrl} alt="" className="size-11 shrink-0 rounded-lg object-cover" />
               )}
-              <div className="min-w-0 flex-1 break-words"><p className="font-semibold">{line.name}</p><p className="text-stone-600">{line.pack} × {line.quantity}</p></div>
-              <span>{formatPaise(line.subtotalPaise)}</span>
+              <div className="min-w-0 flex-1 break-words"><p className="font-semibold">{line.name}</p><p className="text-stone-600">{line.weightLabel} × {line.quantity}</p></div>
+              <span>{rupees.format(line.price * line.quantity)}</span>
             </li>
           ))}</ul>
-        ) : <p className="mt-3 text-sm text-stone-600">Your cart is empty.</p> : <p role="status" className="mt-3 text-sm text-stone-600">{cartMessages[cart.status]}</p>}
+        ) : <p className="mt-3 text-sm text-stone-600">Your cart is empty.</p> : <p role="status" className="mt-3 text-sm text-stone-600">Loading your cart…</p>}
         <dl className="mt-4 grid grid-cols-2 gap-2 border-y border-stone-200 py-3 text-sm">
-          <dt>Subtotal</dt><dd className="text-right">{cart.status === "ready" ? formatPaise(cart.subtotalPaise) : "Unavailable"}</dd>
+          <dt>Estimated subtotal</dt><dd className="text-right">{isHydrated ? rupees.format(subtotal) : "Unavailable"}</dd>
           <dt>Shipping</dt><dd className="text-right">Unavailable</dd>
           <dt className="font-semibold">Final payable</dt><dd className="text-right font-semibold">Unavailable</dd>
         </dl>
-        <p className="mt-3 text-sm text-stone-600">Online payment and delivery quotes are currently unavailable.</p>
+        <p className="mt-3 text-sm text-stone-600">Prices and stock require confirmation before ordering. Online payment and delivery quotes are currently unavailable.</p>
         <button disabled type="button" className="mt-4 min-h-11 w-full rounded-lg bg-stone-200 px-4 text-sm font-semibold text-stone-600">Place order</button>
         <Link href="/" className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#92400e] hover:underline">Continue shopping</Link>
       </section>

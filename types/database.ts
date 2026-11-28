@@ -65,9 +65,11 @@ export interface Database {
 export interface CartItem {
   variantId: string;
   productId: string;
-  title: string;
+  name: string;
+  slug: string;
   weightLabel: string;
   price: number;
+  mrp: number;
   quantity: number;
   imageUrl: string | null;
   maxStock: number;
