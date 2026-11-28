@@ -1,4 +1,4 @@
-export type Product = {
+export interface Product extends Record<string, unknown> {
   id: string;
   title: string;
   slug: string;
@@ -12,9 +12,9 @@ export type Product = {
   image_url: string | null;
   is_active: boolean;
   created_at: string;
-};
+}
 
-export type ProductVariant = {
+export interface ProductVariant extends Record<string, unknown> {
   id: string;
   product_id: string;
   weight_label: string;
@@ -22,11 +22,11 @@ export type ProductVariant = {
   mrp: number;
   stock_qty: number;
   sku: string;
-};
+}
 
-export type ProductWithVariants = Product & {
+export interface ProductWithVariants extends Product {
   product_variants: ProductVariant[];
-};
+}
 
 type Table<
   Row extends Record<string, unknown>,
@@ -63,12 +63,14 @@ export interface Database {
 }
 
 export interface CartItem {
-  variantId: string;
   productId: string;
-  title: string;
+  variantId: string;
+  name: string;
+  slug: string;
   weightLabel: string;
   price: number;
-  quantity: number;
+  mrp: number;
   imageUrl: string | null;
+  quantity: number;
   maxStock: number;
 }
