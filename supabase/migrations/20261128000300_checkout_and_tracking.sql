@@ -10,11 +10,11 @@ GRANT SELECT (customer_email) ON public.orders TO authenticated;
 
 ALTER TABLE public.product_variants
   ADD CONSTRAINT mb_variant_stock CHECK (stock_qty >= 0) NOT VALID,
-  ADD CONSTRAINT mb_variant_prices CHECK (price BETWEEN 0 AND 999999999
-    AND mrp BETWEEN price AND 999999999 AND round(price, 2) = price AND round(mrp, 2) = mrp) NOT VALID;
+  ADD CONSTRAINT mb_variant_prices CHECK (price BETWEEN 0 AND 99999999.99
+    AND mrp BETWEEN price AND 99999999.99 AND round(price, 2) = price AND round(mrp, 2) = mrp) NOT VALID;
 ALTER TABLE public.shipping_rules
-  ADD CONSTRAINT mb_shipping_amounts CHECK (flat_rate BETWEEN 0 AND 999999999
-    AND free_shipping_above BETWEEN 0 AND 999999999
+  ADD CONSTRAINT mb_shipping_amounts CHECK (flat_rate BETWEEN 0 AND 99999999.99
+    AND free_shipping_above BETWEEN 0 AND 99999999.99
     AND round(flat_rate, 2) = flat_rate AND round(free_shipping_above, 2) = free_shipping_above) NOT VALID;
 ALTER TABLE public.order_items ADD CONSTRAINT mb_order_item_quantity CHECK (quantity > 0) NOT VALID;
 ALTER TABLE public.product_variants VALIDATE CONSTRAINT mb_variant_stock;
@@ -54,7 +54,7 @@ DECLARE
   v_id uuid;
   v_number text;
 BEGIN
-  IF p_key IS NULL OR p_expected_total IS NULL OR p_expected_total < 0
+  IF p_key IS NULL OR p_expected_total IS NULL OR p_expected_total NOT BETWEEN 0 AND 99999999.99
      OR p_tracking_digest IS NULL OR p_tracking_digest !~ '^[0-9a-f]{64}$'
      OR jsonb_typeof(p_lines) IS DISTINCT FROM 'array'
      OR jsonb_typeof(p_contact) IS DISTINCT FROM 'object'
@@ -79,7 +79,7 @@ BEGIN
     WHERE jsonb_typeof(line) IS DISTINCT FROM 'object'
        OR coalesce(line->>'variant_id', '') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
        OR coalesce(line->>'quantity', '') !~ '^[1-9][0-9]{0,3}$'
-       OR coalesce(line->>'expected_price', '') !~ '^[0-9]{1,9}(\.[0-9]{1,2})?$') THEN
+       OR coalesce(line->>'expected_price', '') !~ '^[0-9]{1,8}(\.[0-9]{1,2})?$') THEN
     RAISE EXCEPTION 'invalid cart' USING ERRCODE = '22023';
   END IF;
   IF (SELECT count(DISTINCT (line->>'variant_id')::uuid) FROM jsonb_array_elements(p_lines) AS e(line))
@@ -173,7 +173,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   FROM priced CROSS JOIN mb_private.delivery_pincodes d
   JOIN public.shipping_rules s ON s.id = d.rule_id
   CROSS JOIN LATERAL (SELECT CASE WHEN priced.amount >= s.free_shipping_above THEN 0 ELSE s.flat_rate END AS amount) fee
-  WHERE d.pincode = p_pincode AND s.enabled IS TRUE AND s.cod_enabled IS TRUE;
+  WHERE d.pincode = p_pincode AND s.enabled IS TRUE AND s.cod_enabled IS TRUE
+    AND priced.amount + fee.amount <= 99999999.99;
 $$;
 REVOKE ALL ON FUNCTION public.mb_quote_cod(jsonb, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.mb_quote_cod(jsonb, text) TO service_role;

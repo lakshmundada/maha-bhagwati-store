@@ -48,7 +48,7 @@ BEGIN
     OR length(btrim(coalesce(p_weight, ''))) NOT BETWEEN 1 AND 40
     OR length(btrim(coalesce(p_sku, ''))) NOT BETWEEN 1 AND 64
     OR p_price IS NULL OR p_mrp IS NULL OR p_price < 0 OR p_mrp < p_price
-    OR p_mrp > 999999999 OR round(p_price, 2) <> p_price OR round(p_mrp, 2) <> p_mrp THEN
+    OR p_mrp > 99999999.99 OR round(p_price, 2) <> p_price OR round(p_mrp, 2) <> p_mrp THEN
     RAISE EXCEPTION 'invalid quantity' USING ERRCODE = '22023';
   END IF;
   UPDATE public.product_variants SET stock_qty = p_stock, weight_label = btrim(p_weight),

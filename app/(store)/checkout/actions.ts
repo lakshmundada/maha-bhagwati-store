@@ -44,7 +44,7 @@ function orderLines(input: unknown) {
   }));
   if (new Set(lines.map((line) => line.variant_id)).size !== lines.length ||
     lines.some((line) => !uuid.test(line.variant_id) || line.quantity > 9999 ||
-      typeof line.expected_price !== "number" || !/^\d{1,9}(?:\.\d{1,2})?$/.test(String(line.expected_price)))) return null;
+      typeof line.expected_price !== "number" || !/^\d{1,8}(?:\.\d{1,2})?$/.test(String(line.expected_price)))) return null;
   return lines as { variant_id: string; quantity: number; expected_price: number }[];
 }
 
@@ -62,7 +62,7 @@ export async function quoteCod(input: unknown, pincode: string) {
 export async function placeCod(input: unknown, contact: Record<string, string>, expectedTotal: number, key: string) {
   const lines = orderLines(input);
   if (!lines || !contact || typeof contact !== "object" || typeof key !== "string" || !uuid.test(key) ||
-      typeof expectedTotal !== "number" || !/^\d{1,16}(?:\.\d{1,2})?$/.test(String(expectedTotal)) ||
+      typeof expectedTotal !== "number" || !/^\d{1,8}(?:\.\d{1,2})?$/.test(String(expectedTotal)) ||
       !Number.isSafeInteger(Math.round(expectedTotal * 100))) return null;
   const fields = new FormData();
   for (const { name, maxLength } of checkoutFields) {

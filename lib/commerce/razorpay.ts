@@ -23,18 +23,26 @@ export function verifiedCapturedPayment(
   webhookSecret: string,
   order: { providerOrderId: string; amountPaise: number },
 ) {
-  if (!/^order_[a-z\d]+$/i.test(order.providerOrderId) || !Number.isSafeInteger(order.amountPaise) ||
-      order.amountPaise <= 0 || rawBody.byteLength > 256 * 1024 ||
-      !verifyWebhookSignature(rawBody, signature, webhookSecret)) return null;
+  const capture = readRazorpayWebhook(rawBody, signature, webhookSecret);
+  if (capture?.status !== "captured" || capture.providerOrderId !== order.providerOrderId ||
+      capture.amountPaise !== order.amountPaise) return null;
+  return { paymentId: capture.paymentId, providerOrderId: capture.providerOrderId, amountPaise: capture.amountPaise };
+}
 
+export const razorpayWebhookLimit = 256 * 1024;
+
+export function readRazorpayWebhook(rawBody: Uint8Array, signature: string, webhookSecret: string) {
+  if (rawBody.byteLength > razorpayWebhookLimit || !verifyWebhookSignature(rawBody, signature, webhookSecret)) return null;
   try {
     const body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBody));
+    if (typeof body?.event !== "string") return null;
+    if (body.event !== "payment.captured") return { status: "ignored" } as const;
     const payment = body?.payload?.payment?.entity;
-    if (body?.event !== "payment.captured" || payment?.status !== "captured" ||
-        payment.captured !== true || payment.order_id !== order.providerOrderId ||
-        payment.amount !== order.amountPaise || payment.currency !== "INR" ||
+    if (payment?.status !== "captured" || payment.captured !== true ||
+        typeof payment.order_id !== "string" || !/^order_[a-z\d]+$/i.test(payment.order_id) ||
+        !Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.currency !== "INR" ||
         typeof payment.id !== "string" || !/^pay_[a-z\d]+$/i.test(payment.id)) return null;
-    return { paymentId: payment.id as string, providerOrderId: order.providerOrderId, amountPaise: order.amountPaise };
+    return { status: "captured", paymentId: payment.id, providerOrderId: payment.order_id, amountPaise: payment.amount as number } as const;
   } catch {
     return null;
   }

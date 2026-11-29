@@ -44,7 +44,7 @@ export async function saveVariant(id: string | null, expectedStock: number | nul
   const price = Number(draft.price);
   const mrp = Number(draft.mrp);
   const stock = parseStock(draft.stock_qty);
-  if (stock === null || stock > 2147483647 || mrp > 999999999) return "Price or stock exceeds the supported range.";
+  if (stock === null || stock > 2147483647 || mrp > 99999999.99) return "Price or stock exceeds the supported range.";
   const weight_label = draft.weight_label.trim();
   const sku = draft.sku.trim();
   const result = id && expectedStock !== null

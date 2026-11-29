@@ -114,6 +114,7 @@ export interface Database {
       mb_quote_cod: { Args: { p_lines: { variant_id: string; quantity: number; expected_price: number }[]; p_pincode: string }; Returns: { subtotal: number; shipping_fee: number; total_amount: number }[] };
       mb_consume_commerce_budget: { Args: { p_bucket: string }; Returns: boolean };
       mb_track_order: { Args: { p_number: string; p_digest: string; p_bucket: string }; Returns: Pick<OrderRow, "order_number" | "order_status" | "courier_name" | "tracking_id">[] };
+      mb_record_payment_capture: { Args: { p_event: string; p_payment: string; p_provider_order: string; p_amount_paise: number }; Returns: boolean };
     };
     Enums: Record<never, never>;
     CompositeTypes: Record<never, never>;

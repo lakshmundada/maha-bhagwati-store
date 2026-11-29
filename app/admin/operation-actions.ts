@@ -16,7 +16,7 @@ export async function saveShippingRule(id: string | null, form: FormData) {
   if (typeof zone !== "string" || !zone.trim() || zone.trim().length > 100 || typeof rate !== "string" || typeof threshold !== "string") return "Check the shipping rule fields.";
   const ratePaise = parseShippingCharge(rate);
   const thresholdPaise = parseShippingCharge(threshold);
-  if (ratePaise === null || thresholdPaise === null) return "Enter nonnegative rates with up to two decimals.";
+  if (ratePaise === null || thresholdPaise === null || ratePaise > 9999999999 || thresholdPaise > 9999999999) return "Enter nonnegative rates within the database limit, with up to two decimals.";
   const rule = { zone_name: zone.trim(), flat_rate: ratePaise / 100, free_shipping_above: thresholdPaise / 100, cod_enabled: form.get("cod_enabled") === "on", enabled: form.get("enabled") === "on" };
   const mutation = id ? client.from("shipping_rules").update(rule).eq("id", id) : client.from("shipping_rules").insert({ id: crypto.randomUUID(), ...rule });
   const { data, error } = await mutation.select("id").single();
