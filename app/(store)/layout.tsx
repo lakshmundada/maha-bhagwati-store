@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import CartButton from "@/components/store/CartButton";
 import CartDrawer from "@/components/store/CartDrawer";
 import { CartProvider } from "@/components/store/CartProvider";
@@ -24,9 +25,17 @@ export default function StoreLayout({
           >
             <Link
               href="/"
-              className="text-lg font-bold tracking-tight text-[#292524] sm:text-xl"
+              className="inline-flex min-h-[44px] min-w-0 items-center gap-2 text-lg font-bold tracking-tight text-[#292524] sm:text-xl"
             >
-              Maha Bhagwati
+              <Image
+                src="/images/logo.png"
+                alt="Maha Bhagwati"
+                width={44}
+                height={44}
+                preload
+                className="h-11 w-auto shrink-0 object-contain"
+              />
+              <span aria-hidden="true" className="truncate">Maha Bhagwati</span>
             </Link>
             <div className="col-span-2 col-start-1 row-start-2 flex items-center gap-2 whitespace-nowrap sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:gap-4">
               {storefrontLinks.map(({ href, label }) => (

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import { MobileNavigation } from "./mobile-navigation";
@@ -7,7 +8,7 @@ import { adminSections, previewHref, type AdminSection } from "./navigation";
 function Brand() {
   return (
     <div className="flex items-center gap-3">
-      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#e9ab57] font-serif text-lg font-bold text-[#342316]">MB</span>
+      <Image src="/images/logo.png" alt="" width={40} height={40} className="h-10 w-auto shrink-0 object-contain" />
       <div className="min-w-0">
         <p className="font-serif text-base font-bold leading-tight text-[#fff7ea]">Maha Bhagwati</p>
         <p className="mt-0.5 text-xs text-[#c9b8a7]">Store administration</p>

@@ -3,6 +3,13 @@ import { test } from "node:test";
 import { catalogProduct } from "../lib/commerce/catalog.ts";
 import { productImageExtension, productImageLimit } from "../lib/commerce/product-image.ts";
 import { nextFulfillment } from "../lib/commerce/orders.ts";
+import { estimateShippingFee } from "../lib/commerce/shipping.ts";
+
+test("estimated shipping is free only when subtotal exceeds 999 rupees", () => {
+  assert.equal(estimateShippingFee(999), 50);
+  assert.equal(estimateShippingFee(999.01), 0);
+  assert.equal(estimateShippingFee(998.99), 50);
+});
 
 test("catalog mapping preserves public types and excludes unlinked variants", () => {
   const product = catalogProduct({ id: "product", is_veg: null, is_active: null, created_at: null,

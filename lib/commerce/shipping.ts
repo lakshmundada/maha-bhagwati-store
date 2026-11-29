@@ -22,5 +22,9 @@ export function parseShippingCharge(value: string) {
   return match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : null;
 }
 
+export function estimateShippingFee(subtotal: number) {
+  return subtotal > 999 ? 0 : 50;
+}
+
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 export const formatPaise = (value: number) => currency.format(value / 100);

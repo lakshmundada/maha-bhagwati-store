@@ -13,8 +13,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Maha Bhagwati | Artisanal Masalas and Chutneys",
+  title: "Maha Bhagwati",
   description: "Authentic artisanal masalas and chutneys from Maha Bhagwati.",
+  icons: {
+    icon: "/images/logo.png",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

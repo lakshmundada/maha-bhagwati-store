@@ -145,6 +145,7 @@ test("isolated migrations enforce admin, Storage, checkout replay, tracking, ful
 
   await identity("authenticated", admin);
   const { id } = (await db.query("SELECT id FROM public.orders")).rows[0];
+  assert.equal((await db.query("SELECT payment_method FROM public.orders WHERE id = $1", [id])).rows[0].payment_method, "COD");
   assert.deepEqual((await db.query("SELECT product_title, quantity FROM public.order_items")).rows, [{ product_title: "Fixture Active", quantity: 1 }]);
   await assert.rejects(db.query("SELECT tracking_code_digest FROM public.orders"), { code: "42501" });
   await assert.rejects(db.query("SELECT public.mb_advance_order($1,'PLACED','SHIPPED','Fixture','T1')", [id]), /invalid transition/);

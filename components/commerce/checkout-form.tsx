@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { checkoutErrors, checkoutFields } from "@/lib/commerce/checkout";
+import { estimateShippingFee } from "@/lib/commerce/shipping";
 import { useCart } from "@/components/store/CartProvider";
 import { checkCart, placeCod, quoteCod } from "@/app/(store)/checkout/actions";
 
@@ -22,6 +23,8 @@ export function CheckoutForm({ codEnabled = false }: { codEnabled?: boolean }) {
   const currentQuote = quote?.cart === cartFingerprint ? quote : undefined;
   const orderLines = items.map(({ variantId, quantity, price }) => ({ variantId, quantity, expectedPrice: price }));
   const canEnterDetails = isHydrated && items.length > 0;
+  const hasCart = canEnterDetails;
+  const estimatedShipping = estimateShippingFee(subtotal);
 
   async function validate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -115,6 +118,16 @@ export function CheckoutForm({ codEnabled = false }: { codEnabled?: boolean }) {
       <form method="post" noValidate onSubmit={validate} onChange={() => { setCheck(null); setQuote(undefined); }} className="rounded-xl border border-stone-200 bg-white p-4 sm:p-6">
         <fieldset disabled={!canEnterDetails || checking || placing} className="grid min-w-0 gap-4 sm:grid-cols-2">
           <legend className="mb-4 text-lg font-semibold">Contact and delivery details</legend>
+          <label className="block text-sm font-semibold sm:col-span-2" htmlFor="checkout-payment-method">
+            Payment method
+            <select id="checkout-payment-method" name="paymentMethod" defaultValue="COD"
+              className="mt-1 block min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-sm focus-visible:outline-2 focus-visible:outline-amber-800 disabled:bg-stone-100">
+              <option value="COD">Cash on delivery</option>
+              <option value="UPI" disabled>UPI — Coming soon</option>
+              <option value="CARD" disabled>Credit/debit card — Coming soon</option>
+              <option value="NET_BANKING" disabled>Net banking — Coming soon</option>
+            </select>
+          </label>
           {checkoutFields.map((field) => (
             <div key={field.name} className={field.name.startsWith("line") ? "sm:col-span-2" : undefined}>
               <label className="block text-sm font-semibold" htmlFor={`checkout-${field.name}`}>{field.label}</label>
@@ -148,8 +161,8 @@ export function CheckoutForm({ codEnabled = false }: { codEnabled?: boolean }) {
         ) : <p className="mt-3 text-sm text-stone-600">Your cart is empty.</p> : <p role="status" className="mt-3 text-sm text-stone-600">Loading your cart…</p>}
         <dl className="mt-4 grid grid-cols-2 gap-2 border-y border-stone-200 py-3 text-sm">
           <dt>{currentQuote ? "Subtotal" : "Estimated subtotal"}</dt><dd className="text-right">{isHydrated ? rupees.format(currentQuote?.subtotal ?? subtotal) : "Unavailable"}</dd>
-          <dt>Shipping</dt><dd className="text-right">{currentQuote ? rupees.format(currentQuote.shipping_fee) : "Unavailable"}</dd>
-          <dt className="font-semibold">Final payable</dt><dd className="text-right font-semibold">{currentQuote ? rupees.format(currentQuote.total_amount) : "Unavailable"}</dd>
+          <dt>{currentQuote ? "Shipping" : "Estimated shipping"}</dt><dd className="text-right">{currentQuote ? rupees.format(currentQuote.shipping_fee) : hasCart ? rupees.format(estimatedShipping) : "Unavailable"}</dd>
+          <dt className="font-semibold">{currentQuote ? "Final payable" : "Estimated final payable"}</dt><dd className="text-right font-semibold">{currentQuote ? rupees.format(currentQuote.total_amount) : hasCart ? rupees.format(subtotal + estimatedShipping) : "Unavailable"}</dd>
         </dl>
         <p className="mt-3 text-sm text-stone-600">{codEnabled ? "Payment method: cash on delivery. Stock and prices are checked again when you order." : "Prices and stock require confirmation before ordering. Online payment and delivery quotes are currently unavailable."}</p>
         <button disabled={!currentQuote || checking || placing} type="button" onClick={submitOrder} className="mt-4 min-h-11 w-full rounded-lg bg-amber-800 px-4 text-sm font-semibold text-white disabled:bg-stone-200 disabled:text-stone-600">{placing ? "Placing order…" : "Place order"}</button>
