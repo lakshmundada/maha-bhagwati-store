@@ -1,5 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { DashboardOverview } from "@/components/admin/dashboard";
 import { ProductForm } from "@/components/admin/products/product-form";
@@ -24,6 +25,7 @@ export default function AdministratorPage({ params }: PageProps<"/admin/[[...sec
 }
 
 async function AdminContent({ params }: Pick<PageProps<"/admin/[[...section]]">, "params">) {
+  await connection();
   const [{ section = [] }, { client, user }] = await Promise.all([params, requireAdministrator()]);
   const [slug = "dashboard", view, id] = section;
   const item = adminSections.find(({ id }) => id === slug);

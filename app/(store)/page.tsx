@@ -3,51 +3,9 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import ProductCatalog from "@/components/store/ProductCatalog";
 import { getSupabaseEnvironment } from "@/lib/supabase/env";
-import type { Database, ProductWithVariants } from "@/types/database";
-import { catalogProduct } from "@/lib/commerce/catalog";
+import type { Database } from "@/types/database";
 
 export default function StoreHomePage() {
-  return (
-    <Suspense
-      fallback={
-        <StoreMessage
-          title="Maha Bhagwati Storefront"
-          message="Loading the product catalog..."
-        />
-      }
-    >
-      <Storefront />
-    </Suspense>
-  );
-}
-
-async function Storefront() {
-  await connection();
-  const environment = getSupabaseEnvironment();
-
-  if (environment.status !== "ready") {
-    console.error(
-      `Supabase environment is ${environment.status}; check: ${environment.keys.join(", ")}.`,
-    );
-    return (
-      <StoreMessage
-        title="Store setup incomplete"
-        message="Add a valid NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to .env.local, then restart the development server."
-      />
-    );
-  }
-
-  const result = await loadCatalog(environment.url, environment.anonKey);
-
-  if (result.status === "error") {
-    return (
-      <StoreMessage
-        title="Products are temporarily unavailable"
-        message="We couldn't load the store catalog. Please try again later."
-      />
-    );
-  }
-
   return (
     <main className="bg-[#FAFAF9]">
       <section className="bg-[#FFFBEB]">
@@ -80,7 +38,7 @@ async function Storefront() {
           {[
             "Small-batch artisanal preparation",
             "FSSAI-compliant packaging",
-            "Pan-India delivery",
+            "Delivery availability varies by pincode",
           ].map((item) => (
             <p
               key={item}
@@ -92,55 +50,60 @@ async function Storefront() {
         </div>
       </section>
 
-      <ProductCatalog products={result.products} />
+      <div id="catalog-heading" className="scroll-mt-28 sm:scroll-mt-20">
+        <Suspense fallback={<CatalogMessage>Loading the product catalog…</CatalogMessage>}>
+          <StoreCatalog />
+        </Suspense>
+      </div>
     </main>
   );
 }
 
-type CatalogResult =
-  | { status: "success"; products: ProductWithVariants[] }
-  | { status: "error" };
+async function StoreCatalog() {
+  await connection();
+  const environment = getSupabaseEnvironment();
+  const unavailable = <CatalogMessage>Products are temporarily unavailable. Please try again later.</CatalogMessage>;
 
-async function loadCatalog(
-  url: string,
-  anonKey: string,
-): Promise<CatalogResult> {
+  if (environment.status !== "ready") {
+    console.error(`Supabase environment is ${environment.status}; check: ${environment.keys.join(", ")}.`);
+    return unavailable;
+  }
+
+  const products = await loadCatalog(environment.url, environment.anonKey);
+  if (!products) return unavailable;
+
+  return <ProductCatalog products={products} />;
+}
+
+async function loadCatalog(url: string, anonKey: string) {
   try {
     const supabase = createSupabaseClient<Database>(url, anonKey);
     const { data: products, error } = await supabase
       .from("products")
-      .select("*, product_variants(*)")
+      .select("id, title, slug, category, description, image_url, is_veg, product_variants(id, weight_label, price, mrp, stock_qty)")
       .eq("is_active", true)
       .order("title");
 
     if (error) {
       console.error("Failed to load products from Supabase:", error);
-      return { status: "error" };
+      return null;
     }
 
-    return {
-      status: "success",
-      products: products.map(catalogProduct),
-    };
+    return products.map((product) => ({
+      ...product,
+      is_veg: product.is_veg === true,
+      product_variants: [...product.product_variants].sort((a, b) => a.price - b.price),
+    }));
   } catch (error) {
     console.error("Unexpected error while loading the store catalog:", error);
-    return { status: "error" };
+    return null;
   }
 }
 
-function StoreMessage({
-  title,
-  message,
-}: {
-  title: string;
-  message: string;
-}) {
+function CatalogMessage({ children }: { children: string }) {
   return (
-    <main className="flex min-h-[60vh] items-center justify-center bg-[#FAFAF9] px-4 py-16">
-      <section className="max-w-xl rounded-xl border border-[#E7E5E4] bg-white p-8 text-center shadow-sm">
-        <h1 className="mb-3 text-[30px] font-bold text-[#292524]">{title}</h1>
-        <p className="text-[#57534E]">{message}</p>
-      </section>
-    </main>
+    <p role="status" className="mx-auto max-w-7xl px-4 py-10 text-sm text-[#57534E] sm:px-6 sm:py-14 lg:px-8">
+      {children}
+    </p>
   );
 }

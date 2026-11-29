@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { ProductWithVariants } from "@/types/database";
 
+type CatalogCard = Pick<ProductWithVariants, "id" | "title" | "slug" | "category" | "description" | "image_url" | "is_veg"> & {
+  product_variants: Pick<ProductWithVariants["product_variants"][number], "id" | "weight_label" | "price" | "mrp" | "stock_qty">[];
+};
+
 const categories = [
   "All",
   "Dry Masalas",
@@ -24,7 +28,7 @@ const categoryKeywords: Record<Exclude<Category, "All">, string[]> = {
 export default function ProductCatalog({
   products,
 }: {
-  products: ProductWithVariants[];
+  products: CatalogCard[];
 }) {
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState<Category>("All");
@@ -51,14 +55,14 @@ export default function ProductCatalog({
 
   return (
     <section
-      aria-labelledby="catalog-heading"
+      aria-labelledby="catalog-title"
       className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8"
     >
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-medium text-[#57534E]">Our collection</p>
           <h2
-            id="catalog-heading"
+            id="catalog-title"
             className="mt-1 text-[28px] font-bold tracking-tight text-[#292524] sm:text-[30px]"
           >
             Shop by flavour
@@ -118,18 +122,12 @@ export default function ProductCatalog({
                   <div
                     role="img"
                     aria-label={`${product.title} product image`}
-                    className={`relative aspect-[4/3] overflow-hidden bg-[#FFFBEB] ${
-                      product.image_url
-                        ? "bg-cover bg-center"
-                        : "flex items-center justify-center"
-                    }`}
-                    style={
-                      product.image_url
-                        ? { backgroundImage: `url("${product.image_url}")` }
-                        : undefined
-                    }
+                    className="flex aspect-[4/3] items-center justify-center overflow-hidden bg-[#FFFBEB]"
                   >
-                    {!product.image_url && (
+                    {product.image_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- Existing catalog images can come from external hosts.
+                      <img src={product.image_url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="size-full object-cover" />
+                    ) : (
                       <span className="flex size-20 items-center justify-center rounded-full border border-[#E7E5E4] bg-white text-2xl font-semibold text-[#B45309]">
                         MB
                       </span>
