@@ -1,0 +1,9 @@
+[build]
+  command = "npm run build -- --webpack"
+  # Keep the adapter's build hooks enabled for CLI drafts. They swap the generated
+  # public assets into this publish directory and add image routing during upload.
+  publish = ".next"
+
+[[edge_functions]]
+  function = "checkout-attribution"
+  path = "/checkout"

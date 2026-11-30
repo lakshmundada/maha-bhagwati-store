@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseEnvironment } from "@/lib/supabase/env";
 import type { Database } from "@/types/database";
 
-export async function proxy(request: NextRequest) {
+// Next.js 16 still supports Edge middleware for adapters that cannot bundle Node Proxy.
+export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
   if (process.env.MB_ADMIN_ENABLED !== "true") return response;
   const env = getSupabaseEnvironment();
