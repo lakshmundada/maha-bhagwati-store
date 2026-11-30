@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdministrator } from "@/lib/supabase/admin";
-import { nextFulfillment, type FulfillmentStatus } from "@/lib/commerce/orders";
+import { codOperations } from "@/lib/commerce/orders";
 import { parseShippingCharge } from "@/lib/commerce/shipping";
 
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
@@ -25,14 +25,16 @@ export async function saveShippingRule(id: string | null, form: FormData) {
   return null;
 }
 
-export async function advanceOrder(id: string, expected: FulfillmentStatus, courier: string, tracking: string) {
+export async function manageCodOrder(id: string, operation: (typeof codOperations)[number], reason: string, attested: boolean) {
   const { client } = await requireAdministrator();
-  const next = nextFulfillment(expected);
-  if (!uuid.test(id) || !next || typeof courier !== "string" || typeof tracking !== "string") return "Invalid fulfillment transition.";
-  if (next === "SHIPPED" && (!courier.trim() || courier.trim().length > 80 || !tracking.trim() || tracking.trim().length > 100)) return "Enter a courier name and tracking reference.";
-  const { data, error } = await client.rpc("mb_advance_order", { p_order: id, p_expected: expected, p_next: next, p_courier: next === "SHIPPED" ? courier.trim() : null, p_tracking: next === "SHIPPED" ? tracking.trim() : null });
-  if (error || !data) return "Order state changed or this transition is unavailable.";
-  revalidatePath("/admin/orders");
-  revalidatePath("/admin");
+  if (!uuid.test(id) || !codOperations.includes(operation) || typeof reason !== "string" ||
+    reason.trim().length > 500 || typeof attested !== "boolean") return "Invalid order action.";
+  const { data, error } = await client.rpc("mb_manage_cod_order", {
+    p_order: id, p_operation: operation, p_reason: reason, p_attested: attested,
+  });
+  if (error) return "The order could not be updated. Refresh before retrying.";
+  if (data) return data;
+  for (const path of ["/admin/orders", "/admin/inventory", "/admin/products", "/admin", "/"]) revalidatePath(path);
+  revalidatePath("/products/[slug]", "page");
   return null;
 }

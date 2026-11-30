@@ -19,12 +19,12 @@ import { LiveShipping, LiveOrders } from "../operations";
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 type Client = Awaited<ReturnType<typeof requireAdministrator>>["client"];
 
-export default function AdministratorPage({ params }: PageProps<"/admin/[[...section]]">) {
+export default function AdministratorPage({ params, searchParams }: PageProps<"/admin/[[...section]]">) {
   requireAdminEnabled();
-  return <Suspense fallback={<p role="status" className="p-6">Verifying administrator access…</p>}><AdminContent params={params} /></Suspense>;
+  return <Suspense fallback={<p role="status" className="p-6">Verifying administrator access…</p>}><AdminContent params={params} searchParams={searchParams} /></Suspense>;
 }
 
-async function AdminContent({ params }: Pick<PageProps<"/admin/[[...section]]">, "params">) {
+async function AdminContent({ params, searchParams }: Pick<PageProps<"/admin/[[...section]]">, "params" | "searchParams">) {
   await connection();
   const [{ section = [] }, { client, user }] = await Promise.all([params, requireAdministrator()]);
   const [slug = "dashboard", view, id] = section;
@@ -37,7 +37,7 @@ async function AdminContent({ params }: Pick<PageProps<"/admin/[[...section]]">,
     case "products": content = await productsView(client, view, id, section.length); break;
     case "inventory": content = await inventoryView(client, view, id, section.length); break;
     case "shipping": content = <LiveShipping client={client} />; break;
-    case "orders": content = <LiveOrders client={client} />; break;
+    case "orders": content = <LiveOrders client={client} query={await searchParams} />; break;
     case "settings": content = <><PageHeader title="Settings" description="Store and delivery configuration" /><SectionCard icon="settings" title="Maha Bhagwati"><p className="p-4">Manage approved rates in Shipping. Checkout remains gated until delivery coverage and currency are confirmed.</p></SectionCard></>; break;
     case "account": content = <><PageHeader title="Account" description="Verified administrator session" /><SectionCard icon="account" title="Administrator"><div className="space-y-4 p-4"><p>{user.email}</p><form action={logoutAdministrator}><button className="rounded-lg bg-amber-800 px-4 py-2 text-white">Sign out</button></form></div></SectionCard></>; break;
     default: notFound();
@@ -90,7 +90,7 @@ async function inventoryView(client: Client, view: string | undefined, id: strin
 async function LiveDashboard({ client }: { client: Client }) {
   const [orders, pending, products, low, latest, stock] = await Promise.all([
     client.from("orders").select("id", { count: "exact", head: true }),
-    client.from("orders").select("id", { count: "exact", head: true }).in("order_status", ["PLACED", "PACKED", "SHIPPED"]),
+    client.from("orders").select("id", { count: "exact", head: true }).eq("order_status", "PENDING_APPROVAL"),
     client.from("products").select("id", { count: "exact", head: true }).eq("is_active", true),
     client.from("product_variants").select("id", { count: "exact", head: true }).gt("stock_qty", 0).lte("stock_qty", previewLowStock),
     client.from("orders").select("order_number,order_status").order("created_at", { ascending: false }).limit(5),

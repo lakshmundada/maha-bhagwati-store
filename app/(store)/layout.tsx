@@ -7,7 +7,6 @@ import { CartProvider } from "@/components/store/CartProvider";
 const storefrontLinks = [
   { href: "/", label: "Home" },
   { href: "/#catalog-heading", label: "Products" },
-  { href: "/orders", label: "Track Order" },
 ];
 
 export default function StoreLayout({

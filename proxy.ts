@@ -9,6 +9,7 @@ export async function proxy(request: NextRequest) {
   const env = getSupabaseEnvironment();
   if (env.status !== "ready") return response;
   const client = createServerClient<Database>(env.url, env.anonKey, {
+    cookieOptions: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" },
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(updates, headers) {

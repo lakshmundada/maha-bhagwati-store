@@ -67,10 +67,8 @@ export type OrderRow = {
   total_amount: number;
   payment_method: string;
   payment_status: string | null;
-  razorpay_order_id: string | null;
+  managed_cod: boolean;
   order_status: string | null;
-  courier_name: string | null;
-  tracking_id: string | null;
   created_at: string | null;
 };
 
@@ -109,12 +107,12 @@ export interface Database {
     Functions: {
       mb_is_admin: { Args: Record<never, never>; Returns: boolean };
       mb_update_variant: { Args: { p_variant: string; p_product: string; p_expected: number; p_stock: number; p_weight: string; p_sku: string; p_price: number; p_mrp: number }; Returns: boolean };
-      mb_advance_order: { Args: { p_order: string; p_expected: string; p_next: string; p_courier: string | null; p_tracking: string | null }; Returns: boolean };
-      mb_place_cod_order: { Args: { p_key: string; p_lines: { variant_id: string; quantity: number; expected_price: number }[]; p_contact: { name: string; email: string; phone: string }; p_address: Record<string, string>; p_tracking_digest: string; p_expected_total: number }; Returns: { order_number: string; total_amount: number }[] };
+      mb_manage_cod_order: { Args: { p_order: string; p_operation: string; p_reason: string; p_attested: boolean }; Returns: string | null };
+      mb_submit_pending_cod: { Args: { p_key: string; p_lines: { variant_id: string; quantity: number; expected_price: number }[]; p_contact: { name: string; phone: string }; p_address: Record<string, string>; p_expires: string; p_expected_total: number; p_local_delivery: boolean }; Returns: { order_number: string; total_amount: number }[] };
+      mb_quote_local_cod: Database["public"]["Functions"]["mb_quote_cod"];
       mb_quote_cod: { Args: { p_lines: { variant_id: string; quantity: number; expected_price: number }[]; p_pincode: string }; Returns: { subtotal: number; shipping_fee: number; total_amount: number }[] };
       mb_consume_commerce_budget: { Args: { p_bucket: string }; Returns: boolean };
-      mb_track_order: { Args: { p_number: string; p_digest: string; p_bucket: string }; Returns: Pick<OrderRow, "order_number" | "order_status" | "courier_name" | "tracking_id">[] };
-      mb_record_payment_capture: { Args: { p_event: string; p_payment: string; p_provider_order: string; p_amount_paise: number }; Returns: boolean };
+      mb_recover_cod_receipt: { Args: { p_key: string; p_expires: string }; Returns: { status: "placed" | "missing" | "expired"; reference: string | null; cart: [string, number, number][] | null }[] };
     };
     Enums: Record<never, never>;
     CompositeTypes: Record<never, never>;

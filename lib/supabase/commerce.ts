@@ -7,27 +7,45 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { getSupabaseEnvironment } from "./env";
 
-export function commerceEnabled(feature: "cod" | "tracking") {
-  return process.env.VERCEL === "1" &&
-    (feature === "cod" ? process.env.MB_COD_ENABLED === "true" && process.env.MB_INR_UNITS_CONFIRMED === "true" : process.env.MB_TRACKING_ENABLED === "true") &&
+const sharedProjectRef = "hfynmturlovczwgbtkfr";
+
+function localCodRequested() {
+  return process.env.NODE_ENV === "development" && process.env.MB_LOCAL_COD_TEST === "true";
+}
+
+function localCodTargetApproved() {
+  const ref = process.env.MB_LOCAL_COD_TEST_PROJECT_REF;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!ref) return url === "http://127.0.0.1:54321";
+  return ref !== sharedProjectRef && /^[a-z0-9]{20}$/.test(ref) &&
+    url === `https://${ref}.supabase.co`;
+}
+
+export function commerceEnabled() {
+  return (localCodRequested() ? localCodTargetApproved() : process.env.VERCEL === "1") &&
+    process.env.MB_COD_ENABLED === "true" && process.env.MB_INR_UNITS_CONFIRMED === "true" &&
     Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY && (process.env.MB_COMMERCE_SECRET?.length ?? 0) >= 32);
 }
 
-export async function commerceAccess(feature: "cod" | "tracking") {
-  if (!commerceEnabled(feature)) return null;
+export async function commerceAccess(scope: "quote" | "submit" | "receipt") {
+  if (!commerceEnabled()) return null;
   const secret = process.env.MB_COMMERCE_SECRET;
-  const ip = (await headers()).get("x-vercel-forwarded-for")?.trim();
+  const request = await headers();
+  const local = localCodRequested();
+  if (local && (request.get("host") !== "127.0.0.1:3000" || request.get("origin") !== "http://127.0.0.1:3000")) return null;
+  const ip = local ? "127.0.0.1" : request.get("x-vercel-forwarded-for")?.trim();
   if (!secret || !ip || !isIP(ip)) return null;
   const client = createCommerceServiceClient();
   if (!client) return null;
   return {
     client,
-    bucket: createHmac("sha256", secret).update(`budget:${feature}:${ip}`).digest("hex"),
+    localDelivery: local,
+    bucket: createHmac("sha256", secret).update(`budget:cod:${scope}:${ip}`).digest("hex"),
     secret,
   };
 }
 
-export function createCommerceServiceClient() {
+function createCommerceServiceClient() {
   const env = getSupabaseEnvironment();
   const secretKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (env.status !== "ready" || !secretKey) return null;

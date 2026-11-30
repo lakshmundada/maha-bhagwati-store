@@ -1,4 +1,4 @@
--- A single read-only result for CLI-based reconciliation. No customer rows or credentials.
+Get-Content supabase/activation-preflight.sql-- A single read-only result for CLI-based reconciliation. No customer rows or credentials.
 WITH relations AS (
   SELECT c.oid, c.relname, c.relrowsecurity, c.relforcerowsecurity
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -43,6 +43,14 @@ SELECT jsonb_build_object(
   'buckets', (SELECT jsonb_agg(jsonb_build_object('id', id, 'public', public,
       'file_size_limit', file_size_limit, 'allowed_mime_types', allowed_mime_types) ORDER BY id)
     FROM storage.buckets),
+  'order_status_counts', (SELECT jsonb_agg(to_jsonb(status_counts))
+    FROM (SELECT order_status, payment_method, payment_status, count(*) AS records
+          FROM public.orders GROUP BY order_status, payment_method, payment_status) status_counts),
+  'inventory_review', (SELECT jsonb_build_object(
+    'null_stock', count(*) FILTER (WHERE stock_qty IS NULL),
+    'negative_stock', count(*) FILTER (WHERE stock_qty < 0),
+    'min_price', min(price), 'max_price', max(price))
+    FROM public.product_variants),
   'record_counts', jsonb_build_object(
     'products', (SELECT count(*) FROM public.products),
     'active_products', (SELECT count(*) FROM public.products WHERE is_active IS TRUE),

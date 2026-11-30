@@ -21,6 +21,7 @@ export async function createRequestSupabaseClient(writable = false) {
   if (env.status !== "ready" || !isPublicKey(env.anonKey)) return null;
   const store = await cookies();
   return createServerClient<Database>(env.url, env.anonKey, {
+    cookieOptions: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" },
     cookies: {
       getAll: () => store.getAll(),
       setAll: (updates) => {
@@ -53,6 +54,7 @@ export async function signInAdministrator(email: string, password: string, check
   const store = await cookies();
   const pending: Array<(target: typeof store) => void> = [];
   const client = createServerClient<Database>(env.url, env.anonKey, {
+    cookieOptions: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" },
     cookies: {
       getAll: () => store.getAll(),
       setAll: (updates) => {

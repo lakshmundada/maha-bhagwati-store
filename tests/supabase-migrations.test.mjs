@@ -47,24 +47,9 @@ async function fixture(t) {
     CREATE TABLE storage.objects(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text);
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO authenticated;
-    CREATE TABLE public.products(
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), title text NOT NULL, slug text NOT NULL UNIQUE, category text NOT NULL,
-      description text, ingredients text NOT NULL, allergens text, shelf_life text NOT NULL, fssai_no text NOT NULL,
-      is_veg boolean DEFAULT true, image_url text, is_active boolean DEFAULT true, created_at timestamptz DEFAULT now());
-    CREATE TABLE public.product_variants(
-      id uuid PRIMARY KEY, product_id uuid REFERENCES public.products ON DELETE CASCADE, weight_label text NOT NULL,
-      price numeric(10,2) NOT NULL, mrp numeric(10,2) NOT NULL, stock_qty integer NOT NULL DEFAULT 0, sku text NOT NULL UNIQUE);
-    CREATE TABLE public.shipping_rules(
-      id uuid PRIMARY KEY, zone_name text NOT NULL, flat_rate numeric(10,2) NOT NULL, free_shipping_above numeric(10,2) NOT NULL, cod_enabled boolean DEFAULT true);
-    CREATE TABLE public.orders(
-      id uuid PRIMARY KEY, order_number text NOT NULL UNIQUE, customer_name text NOT NULL, customer_phone text NOT NULL,
-      shipping_address jsonb NOT NULL, subtotal numeric(10,2) NOT NULL, shipping_fee numeric(10,2) NOT NULL, total_amount numeric(10,2) NOT NULL,
-      payment_method text NOT NULL, payment_status text DEFAULT 'PENDING', razorpay_order_id text,
-      order_status text DEFAULT 'PLACED', courier_name text, tracking_id text, created_at timestamptz DEFAULT now());
-    CREATE TABLE public.order_items(
-      id uuid PRIMARY KEY, order_id uuid REFERENCES public.orders ON DELETE CASCADE, product_id uuid, variant_id uuid,
-      product_title text NOT NULL, weight_label text NOT NULL, unit_price numeric(10,2) NOT NULL, quantity integer NOT NULL);
-    GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+  `);
+  await db.exec(readFileSync(new URL("../supabase/baseline.sql", import.meta.url), "utf8"));
+  await db.exec(`
     INSERT INTO auth.users VALUES ('${admin}'), ('${member}');
     INSERT INTO public.products (id,title,slug,category,ingredients,shelf_life,fssai_no,is_active) VALUES
       ('${active}','Fixture Active','fixture-active','Dry Masalas','x','y','z',true),
@@ -172,4 +157,165 @@ test("isolated migrations enforce admin, Storage, checkout replay, tracking, ful
   await db.exec("RESET ROLE");
   assert.equal((await db.query("SELECT count(*)::int AS count FROM mb_private.payment_captures")).rows[0].count, 1);
   assert.equal((await db.query("SELECT payment_status FROM public.orders WHERE order_number='FIXTURE-ONLINE'")).rows[0].payment_status, "PENDING");
+});
+
+test("COD approval migration preserves legacy stock and enforces the managed lifecycle", { skip: !modulePath }, async (t) => {
+  const db = await fixture(t);
+  for (let i = 0; i < migrationNames.length; i++) await db.exec(migration(i));
+  await db.query("INSERT INTO mb_private.administrators VALUES ($1)", [admin]);
+  await db.query("INSERT INTO mb_private.delivery_pincodes VALUES ('110001', $1)", [rule]);
+  const legacy = (await db.query("SELECT * FROM public.mb_place_cod_order($1,$2,$3,$4,$5,$6)", orderArgs)).rows[0];
+  await db.query("UPDATE public.product_variants SET stock_qty=1 WHERE id=$1", [variant]);
+  await db.exec(readFileSync(new URL("../supabase/migrations/20261128000500_cod_approval.sql", import.meta.url), "utf8"));
+
+  const useRole = async (role, sub = null) => {
+    await db.exec(`RESET ROLE; SET ROLE ${role}`);
+    await db.query("SELECT set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub })]);
+  };
+  const future = "2099-01-01T00:00:00Z";
+  const expired = "2000-01-01T00:00:00Z";
+  const key = (index) => `60000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  const line = (id, quantity = 1, price = 120) => ({ variant_id: id, quantity, expected_price: price });
+  const submit = (index, lines = [line(variant)], total = 170, expires = future, pincode = "411009", local = true) =>
+    db.query("SELECT * FROM public.mb_submit_pending_cod($1,$2,$3,$4,$5,$6,$7)", [
+      key(index), JSON.stringify(lines), JSON.stringify({ name: "Fixture", phone: "9999999999" }), JSON.stringify({ ...JSON.parse(orderArgs[3]), pincode }), expires, total, local,
+    ]);
+  const receipt = (index, expires = future) => db.query("SELECT * FROM public.mb_recover_cod_receipt($1,$2)", [key(index), expires]);
+  const action = async (id, op, reason = "", attested = false) =>
+    (await db.query("SELECT public.mb_manage_cod_order($1,$2,$3,$4) AS result", [id, op, reason, attested])).rows[0].result;
+  const inventory = async (id = variant) =>
+    (await db.query("SELECT stock_qty FROM public.product_variants WHERE id=$1", [id])).rows[0].stock_qty;
+  const order = async (reference) =>
+    (await db.query("SELECT id,order_status,payment_status,managed_cod FROM public.orders WHERE order_number=$1", [reference])).rows[0];
+
+  await useRole("service_role");
+  await assert.rejects(db.query("SELECT * FROM public.mb_place_cod_order($1,$2,$3,$4,$5,$6)", orderArgs), { code: "42501" });
+  await assert.rejects(db.query("SELECT * FROM public.mb_track_order($1,$2,$3)", [legacy.order_number, digest, digest]), { code: "42501" });
+  await assert.rejects(db.query("SELECT public.mb_record_payment_capture('evt','pay','provider',17000)"), { code: "42501" });
+  for (const quantity of [0, -1, 1.5]) await assert.rejects(submit(1, [line(variant, quantity)]), /invalid cart/);
+  await assert.rejects(submit(1, [line(variant, 2)], 290), /item unavailable/);
+  await assert.rejects(submit(1, [line(variant, 1, 119)], 169), /price changed/);
+  await assert.rejects(submit(1, [line(variant)], 169), /total changed/);
+  await assert.rejects(submit(9, [line(variant)], 170, expired), /checkout expired/);
+  assert.deepEqual((await receipt(9, expired)).rows[0], { status: "expired", reference: null, cart: null });
+  await assert.rejects(submit(9, [line(variant)], 170, future, "011001"), /invalid checkout/);
+  await assert.rejects(submit(9, [line(variant)], 170, future, "411009", false), /delivery not available/);
+  const first = (await submit(1)).rows[0];
+  const second = (await submit(2)).rows[0];
+  const rejectable = (await submit(3)).rows[0];
+  assert.deepEqual((await submit(1)).rows[0], first);
+  assert.deepEqual((await receipt(1, expired)).rows[0], { status: "placed", reference: first.order_number, cart: [[variant, 1, 120]] });
+  assert.deepEqual((await receipt(5)).rows[0], { status: "missing", reference: null, cart: null });
+  assert.equal(await inventory(), 1);
+  const firstOrder = await order(first.order_number);
+  const secondOrder = await order(second.order_number);
+  const rejectableOrder = await order(rejectable.order_number);
+  assert.equal(firstOrder.order_status, "PENDING_APPROVAL");
+  const legacyOrder = await order(legacy.order_number);
+  assert.equal(legacyOrder.managed_cod, false);
+  assert.equal(legacyOrder.order_status, "PLACED");
+
+  await useRole("authenticated", member);
+  await assert.rejects(action(firstOrder.id, "accept"), { code: "42501" });
+  await assert.rejects(db.query("UPDATE public.product_variants SET stock_qty=42"), { code: "42501" });
+  await useRole("anon");
+  await assert.rejects(receipt(1), { code: "42501" });
+  await assert.rejects(action(firstOrder.id, "accept"), { code: "42501" });
+  await useRole("authenticated", admin);
+  assert.match(await action(legacyOrder.id, "cancel", "Legacy", true), /unavailable/);
+  assert.equal(await action(firstOrder.id, "accept"), null);
+  assert.equal(await inventory(), 0);
+  assert.equal((await order(first.order_number)).payment_status, "PENDING");
+  assert.match(await action(firstOrder.id, "accept"), /status changed/);
+  assert.match(await action(secondOrder.id, "accept"), /Insufficient inventory for Fixture Active/);
+  assert.equal((await order(second.order_number)).order_status, "PENDING_APPROVAL");
+  assert.equal((await db.query("SELECT public.mb_update_variant($1,$2,1,9,'100 g','FIX-A',120,150) AS saved", [variant, active])).rows[0].saved, false);
+  assert.equal(await action(rejectableOrder.id, "reject", "Customer declined"), null);
+  assert.equal(await inventory(), 0);
+  assert.match(await action(firstOrder.id, "cancel", "Cancelled"), /Invalid/);
+  assert.equal(await action(firstOrder.id, "cancel", "Cancelled", true), null);
+  assert.match(await action(firstOrder.id, "cancel", "Duplicate", true), /status changed/);
+  assert.equal(await inventory(), 1);
+  assert.equal(await action(secondOrder.id, "accept"), null);
+  assert.match(await action(secondOrder.id, "complete"), /Invalid/);
+  assert.equal(await action(secondOrder.id, "complete", "", true), null);
+  assert.equal((await order(second.order_number)).payment_status, "PAID");
+  assert.equal(await inventory(), 0);
+  assert.match(await action(secondOrder.id, "cancel", "Dispatched", true), /status changed/);
+
+  await db.exec("RESET ROLE");
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM mb_private.cod_order_events WHERE actor_id=$1", [admin])).rows[0].count, 5);
+  await db.query("UPDATE public.product_variants SET stock_qty=1, price=999, mrp=999 WHERE id=$1", [variant]);
+  await db.query("UPDATE public.products SET is_active=true WHERE id=$1", [hidden]);
+  await useRole("service_role");
+  assert.equal((await db.query("SELECT shipping_fee FROM public.mb_quote_local_cod($1,'411009')", [JSON.stringify([line(variant, 1, 999)])])).rows[0].shipping_fee, "0");
+  const mixed = (await submit(4, [line(variant, 1, 999), line(hiddenVariant)], 1119)).rows[0];
+  const mixedOrder = await order(mixed.order_number);
+  await db.exec("RESET ROLE");
+  await db.query("UPDATE public.product_variants SET stock_qty=0 WHERE id=$1", [hiddenVariant]);
+  await useRole("authenticated", admin);
+  assert.match(await action(mixedOrder.id, "accept"), /Insufficient inventory/);
+  assert.equal(await inventory(), 1);
+  assert.equal((await order(mixed.order_number)).order_status, "PENDING_APPROVAL");
+});
+
+test("hosted COD uses the approved database rule without pincode mappings", { skip: !modulePath }, async (t) => {
+  const db = await fixture(t);
+  for (let i = 0; i < migrationNames.length; i++) await db.exec(migration(i));
+  for (const name of ["20261128000500_cod_approval", "20261128000600_hosted_cod_shipping"]) {
+    await db.exec(readFileSync(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), "utf8"));
+  }
+  const approvedRule = "85a358a3-c3bb-4961-a677-af998e996ae6";
+  const setRule = async (sql, values = []) => {
+    await db.exec("RESET ROLE");
+    await db.query(sql, [approvedRule, ...values]);
+    await db.exec("SET ROLE service_role");
+  };
+  const lines = (price = 120) => JSON.stringify([{ variant_id: variant, quantity: 1, expected_price: price }]);
+  const quote = (pincode, price = 120) => db.query(
+    "SELECT shipping_fee::int, total_amount::int FROM public.mb_quote_cod($1,$2)", [lines(price), pincode],
+  );
+  const submit = (key, pincode, total) => db.query(
+    "SELECT * FROM public.mb_submit_pending_cod($1,$2,$3,$4,clock_timestamp()+interval '1 hour',$5,false)",
+    [key, lines(), orderArgs[2], JSON.stringify({ ...JSON.parse(orderArgs[3]), pincode }), total],
+  );
+
+  await db.exec("SET ROLE anon");
+  await assert.rejects(quote("411009"), { code: "42501" });
+  await db.exec("RESET ROLE; SET ROLE authenticated");
+  await assert.rejects(submit(checkoutKey, "411009", 170), { code: "42501" });
+  await db.exec("RESET ROLE; SET ROLE service_role");
+  assert.equal((await quote("411009")).rows.length, 0);
+  await assert.rejects(submit(checkoutKey, "411009", 170), /delivery not available/);
+  await setRule("INSERT INTO public.shipping_rules(id,zone_name,flat_rate,free_shipping_above,cod_enabled) VALUES ($1,'Standard India Shipping',50,999,true)");
+
+  for (const pincode of ["110001", "411009", "799001"]) {
+    assert.deepEqual((await quote(pincode)).rows, [{ shipping_fee: 50, total_amount: 170 }]);
+  }
+  assert.equal((await quote("011001")).rows.length, 0);
+  await assert.rejects(submit(checkoutKey, "41109", 170), /invalid checkout/);
+
+  await setRule("UPDATE public.shipping_rules SET flat_rate=59 WHERE id=$1");
+  assert.deepEqual((await quote("411009")).rows, [{ shipping_fee: 59, total_amount: 179 }]);
+  await assert.rejects(submit(checkoutKey, "411009", 170), /total changed/);
+  const placed = (await submit(checkoutKey, "411009", 179)).rows[0];
+  assert.deepEqual((await submit(checkoutKey, "411009", 179)).rows[0], placed);
+  assert.deepEqual((await db.query("SELECT order_status, shipping_fee::int FROM public.orders")).rows, [
+    { order_status: "PENDING_APPROVAL", shipping_fee: 59 },
+  ]);
+  assert.equal((await db.query("SELECT stock_qty FROM public.product_variants WHERE id=$1", [variant])).rows[0].stock_qty, 1);
+
+  const anotherKey = "50000000-0000-4000-8000-000000000002";
+  for (const flag of ["enabled", "cod_enabled"]) {
+    await setRule(`UPDATE public.shipping_rules SET ${flag}=false WHERE id=$1`);
+    assert.equal((await quote("411009")).rows.length, 0);
+    await assert.rejects(submit(anotherKey, "411009", 179), /delivery not available/);
+    await setRule(`UPDATE public.shipping_rules SET ${flag}=true WHERE id=$1`);
+  }
+  await db.exec("RESET ROLE");
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM mb_private.delivery_pincodes")).rows[0].count, 0);
+  for (const price of [998.99, 999]) {
+    await db.query("UPDATE public.product_variants SET price=$2, mrp=$2 WHERE id=$1", [variant, price]);
+    assert.equal((await quote("411009", price)).rows[0].shipping_fee, price === 999 ? 0 : 59);
+  }
 });

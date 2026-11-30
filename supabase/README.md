@@ -1,49 +1,55 @@
-# Backend migration review
+# Supabase setup for isolated COD testing
 
-On the shared project (`hfynmturlovczwgbtkfr`), migration 001 was recorded as applied after checking its existing effects. Migrations 002–004 were applied after isolated verification. On other targets, review the existing schema and migration history before running them:
+Use a disposable local Supabase stack. The shared project has migrations 001–004 historically recorded. This change prepares 005 for review and does not apply it there. The clean baseline is based on the repository's commerce schema and is tested with synthetic data. Review the actual hosted schema and existing status/stock values before a hosted migration.
 
-1. `20261128000100_catalog_visibility.sql` narrows grants and exposes active products and their variants. Existing catalog records and the Supabase-managed `rls_auto_enable()` function are preserved.
-2. `20261128000200_admin_and_storage.sql` installs restricted administrator membership, catalog permissions, compare-and-set variant edits, and product-image Storage.
-3. `20261128000300_checkout_and_tracking.sql` validates existing data and adds transactional COD, private tracking, and forward-only fulfillment. Checkout has no serviceable pincodes until an owner approves and adds exact mappings.
-4. `20261128000400_payment_event_ledger.sql` adds the optional capture ledger and duplicate protection. It leaves Razorpay charging, paid-state changes, and online inventory reservations disabled.
+## Start a fresh stack
 
-## CLI reconciliation
-
-Use Supabase CLI 3.4.0. Sign in once from the repository terminal with `npx.cmd --yes supabase@3.4.0 login`. Identify the project's ref from the configured Supabase URL and confirm it against the project in `projects list`. Use explicit targets for each operation.
+1. Install Docker Desktop, the Supabase CLI and the PostgreSQL `psql` client. Start Docker. From a new empty directory **outside this checkout**, run `supabase init`. Create a loopback-only Docker network with `docker network create -o "com.docker.network.bridge.host_binding_ipv4=127.0.0.1" mb-cod-local` and start the stack with `supabase start --network-id mb-cod-local`. Keep the service ports on loopback and use the default API port 54321 and database port 54322. [Supabase local development guide](https://supabase.com/docs/guides/local-development)
+2. Run `supabase status` in that directory. Confirm its API and database URLs are local. Keep those local keys private. From the application checkout, load the schema into that empty local database using PowerShell.
 
 ```powershell
-npx.cmd --yes supabase@3.4.0 db query --remote=<confirmed-ref> --read-only --file supabase/activation-preflight.sql
-npx.cmd --yes supabase@3.4.0 migration list --remote=<confirmed-ref>
+$localDb = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+psql $localDb -X -v ON_ERROR_STOP=1 -f supabase/baseline.sql
+if ($LASTEXITCODE -ne 0) { throw 'Local baseline failed' }
+Get-ChildItem supabase/migrations/*.sql | Sort-Object Name | ForEach-Object {
+  psql $localDb -X -v ON_ERROR_STOP=1 -f $_.FullName
+  if ($LASTEXITCODE -ne 0) { throw "Local migration failed: $($_.Name)" }
+}
+psql $localDb -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'"
 ```
 
-Replace `<confirmed-ref>` before running either command. Migration 001 preserves a same-name policy only when its command, role set, permissiveness, and parsed predicates match. It aborts on drift or later admin objects. A policy name alone does not establish that a migration was completed. Compare grants, RLS, indexes, and history before requesting approval. Repair history only if the complete equivalent change is verified and the repair is approved.
-
-For a disposable PostgreSQL fixture, point `MB_PGLITE_MODULE` at the installed PGlite 0.6.1 ESM entry point and run `node --test tests/supabase-migrations.test.mjs`. This tests SQL behavior with stubbed Supabase roles and Storage, and leaves hosted Auth, Storage, and concurrent connection testing for an approved Supabase staging target.
-
-## Administrator provisioning
-
-1. Confirm the approved administrator identity with both developers. In **Authentication → Users**, identify the existing verified Supabase Auth user and copy its UUID. Creating or inviting an account requires separate authorization.
-2. After migration 2 and identity approval, the operator executes the following via the authorized CLI against the confirmed target. This is an administrative write.
+3. In local Studio at `http://127.0.0.1:54323`, create a synthetic email/password user under **Authentication → Users** and copy its UUID. Use the local SQL editor to grant membership. Use a second synthetic user without membership to verify denial.
 
 ```sql
 INSERT INTO mb_private.administrators (user_id)
-VALUES ('<approved-auth-user-uuid>'::uuid)
-ON CONFLICT (user_id) DO NOTHING;
+VALUES ('<local-test-user-uuid>'::uuid);
 ```
 
-3. In isolation, verify that a non-member cannot sign in to admin or mutate catalog rows directly, the member can, and removing membership denies the next access check. Test expiry and logout. Set server-only `MB_ADMIN_ENABLED=true` only after these checks pass. Remove the membership row to revoke access.
+4. Configure these values in a dedicated PowerShell session or a local environment file for the disposable target. The public and service keys come from the local stack. Generate a stable random signing secret, for example with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`, and store it privately.
 
-## Enablement and rollback
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<local-publishable-or-anon-key>
+SUPABASE_SERVICE_ROLE_KEY=<local-secret-or-service-role-key>
+MB_COMMERCE_SECRET=<stable-random-secret-at-least-32-characters>
+MB_ADMIN_ENABLED=true
+MB_INR_UNITS_CONFIRMED=true
+MB_COD_ENABLED=true
+MB_LOCAL_COD_TEST=true
+```
 
-Pending owner configuration:
+5. Run `npm run dev -- --hostname 127.0.0.1 --port 3000` and open `http://127.0.0.1:3000`. If the Turbopack CSS worker fails on Windows, add `--webpack` to that command. Use this exact URL in the browser for local COD actions and a browser that supports Web Locks. The mode is opt-in, only available under development, checks the local API URL plus the exact request Host and Origin, and uses a fixed loopback rate-limit bucket. Do not expose or forward either local port. There is no delivery mapping or shipping rule to seed in this mode. Any correctly formatted Indian pincode is eligible for submission at ₹50 shipping, with free shipping on a subtotal of ₹999 or more.
 
-- Approve an existing Supabase Auth administrator identity. Verify hosted member and non-member login, session revocation, dashboard and catalog writes, and Storage uploads before enabling admin.
-- Confirm INR rupee units, the existing ₹50 standard charge, free shipping from ₹999 inclusive, and the exact COD pincodes. Verify simultaneous last-unit checkout with independent database connections, order fulfillment, and tracking before enabling COD and tracking.
-- Configure the documented server-only runtime secrets through the deployment environment before enabling customer workflows.
-- For online payments, supply Razorpay test credentials privately and approve the reservation and release rules. Reconciliation and online checkout remain pending.
+## Verify with local data
 
-- Confirm that catalog and shipping amounts represent INR rupees, that the existing ₹50 rule applies in the approved areas, and that free shipping starts inclusively at ₹999. Set `MB_INR_UNITS_CONFIRMED=true` only after confirming units. Insert only approved exact pincode-to-rule mappings into `mb_private.delivery_pincodes`. Approve COD separately.
-- For Vercel checkout and tracking, configure `SUPABASE_SERVICE_ROLE_KEY` and a long random `MB_COMMERCE_SECRET` server-side. Keep them out of public variables and source control. Verify the trusted client-IP header on the target deployment. Set `MB_COD_ENABLED` and `MB_TRACKING_ENABLED` individually after isolated order and privacy tests. Keep the commerce secret stable while retryable attempts exist.
-- Test matching retries, changed input with the same key, simultaneous last-unit purchases, insufficient stock, invalid transitions, empty/unapproved pincodes, and incorrect tracking codes. Verify that anonymous and non-member roles cannot write orders, call restricted RPCs, or access private Storage writes. Set an owner-only retention job for expired rate-limit buckets.
-- Disable the feature flags first if application rollback is needed. Migration transactions roll back on failure. After successful writes, preserve customer orders, snapshots, and stock history. Restore grants and policies from the captured pre-migration state only after review, and use a forward corrective migration for populated tables. Keep previous images until an authorized cleanup verifies they are unreferenced.
-- Before enabling online payments, approve reservation duration, release and cancellation rules, COD and online revenue recognition, and signed event reconciliation. The capture ledger does not mark an order paid.
+1. Sign in at `/admin/login`. Create an active product and variants priced in INR rupees, including a zero-stock variant and a one-unit variant. Verify that the product page and cart restrict quantities, repeated adds and increases. Reduce stock from the admin while a cart is open, then reopen the cart and confirm checkout explains the resulting shortage.
+2. Place two separate pending orders for one unit of the same variant, dismissing the first receipt before the second order. Use synthetic contact details. Confirm the cart clears after receipt, the pending queue shows both, and inventory remains at one. Accept one order and verify inventory drops to zero and the payment remains pending. Accepting the other should report the item shortage. Reject that pending order and confirm stock does not change.
+3. Cancel the confirmed order after verifying it has not been dispatched. Confirm stock is restored once. Place and accept another order, complete it after attesting delivery and cash collection, and check that stock is not deducted again. Check the storefront after each stock change.
+4. Use prices just below ₹999 and exactly ₹999 to verify the shipping boundary. Try an invalid pincode and quantity. Verify sign-out, non-member denial and membership revocation. Open `/orders` and check that the retired payment endpoint is absent.
+5. In a browser test that discards the placement response after server commit, reload the same origin and verify that the saved attempt recovers the original order reference. Check the queue has one order. Repeat with two browser tabs. To test simultaneous acceptance, use separate requests or database connections and verify that only one order can consume the last unit.
+
+For local SQL fixture tests, point `MB_PGLITE_MODULE` at the PGlite 0.6.1 ESM entry point and run `node --test tests/*.test.mjs`. This suite uses stubbed Auth and Storage roles. Use the local Supabase stack for browser, hosted Auth and Storage integration behavior.
+
+## Hosted migration review
+
+Run only the read-only [preflight](activation-preflight.sql) against the approved hosted target before requesting migration approval. Inspect baseline differences, column types and nullability, monetary values, order status constraints, RLS, grants and existing variant stock. Legacy orders and their prior stock deductions require no status rewrite. Reconcile migration 005 history against its verified database effects before applying migration 006. With migration 006, hosted checkout uses the enabled, COD-enabled Standard India Shipping rule (ID `85a358a3-c3bb-4961-a677-af998e996ae6`) for any correctly formatted six-digit Indian pincode. The pincode mapping table can remain empty. Verify the rule and trusted Vercel request IP before enabling hosted COD. Administrators review delivery feasibility before acceptance.

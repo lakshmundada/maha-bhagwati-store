@@ -14,6 +14,7 @@ export default function CartDrawer() {
     subtotal,
     totalItems,
     updateQuantity,
+    inventoryMessage,
   } = useCart();
   const panelRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -125,6 +126,7 @@ export default function CartDrawer() {
 
         {items.length > 0 ? (
           <>
+            {inventoryMessage && <p role="status" className="px-4 py-2 text-sm text-red-800">{inventoryMessage}</p>}
             <ul
               aria-label="Cart items"
               className="flex-1 divide-y divide-[#E7E5E4] overflow-y-auto px-4 sm:px-6"
@@ -248,7 +250,7 @@ function CartRow({
               <button
                 type="button"
                 aria-label={`Increase ${item.name} quantity`}
-                disabled={item.quantity >= item.maxStock}
+                disabled={item.quantity >= Math.min(item.maxStock, 9999)}
                 onClick={() => onQuantityChange(item.quantity + 1)}
                 className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-lg text-[#292524] hover:bg-[#FFFBEB] focus-visible:outline-2 focus-visible:outline-[#B45309] disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -257,6 +259,7 @@ function CartRow({
             </div>
             <span className="text-sm font-semibold text-[#292524]">
               {formatRupees(item.price * item.quantity)}
+              {item.quantity > Math.min(item.maxStock, 9999) && <span className="block text-xs text-red-800">Limit {Math.min(item.maxStock, 9999)}. Reduce quantity or remove.</span>}
             </span>
           </div>
         </div>

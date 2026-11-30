@@ -56,5 +56,7 @@ export async function saveVariant(id: string | null, expectedStock: number | nul
   revalidatePath("/");
   revalidatePath("/products/[slug]", "page");
   revalidatePath("/admin/inventory", "page");
+  revalidatePath("/admin/products");
+  revalidatePath("/admin");
   return null;
 }

@@ -23,7 +23,7 @@ export default function StoreHomePage() {
           </div>
           <a
             href="#catalog-heading"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#B45309] px-5 text-sm font-semibold text-white hover:bg-[#92400E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#92400E]"
+            className="inline-flex self-center lg:self-auto min-h-[44px] items-center justify-center rounded-lg bg-[#B45309] px-5 text-sm font-semibold text-white hover:bg-[#92400E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#92400E]"
           >
             Shop the collection
           </a>
@@ -77,7 +77,9 @@ async function StoreCatalog() {
 
 async function loadCatalog(url: string, anonKey: string) {
   try {
-    const supabase = createSupabaseClient<Database>(url, anonKey);
+    const supabase = createSupabaseClient<Database>(url, anonKey, {
+      global: { fetch: (input, options) => fetch(input, { ...options, cache: "no-store" }) },
+    });
     const { data: products, error } = await supabase
       .from("products")
       .select("id, title, slug, category, description, image_url, is_veg, product_variants(id, weight_label, price, mrp, stock_qty)")

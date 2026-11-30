@@ -10,19 +10,10 @@ import { exampleProducts } from "@/components/admin/products/preview-examples";
 import { ProductForm } from "@/components/admin/products/product-form";
 import { ProductManager } from "@/components/admin/products/product-manager";
 import { PageHeader, TextAction } from "@/components/admin/ui";
-import { OrdersPreview } from "@/components/admin/orders-preview";
 import { ShippingPreview } from "@/components/admin/shipping-preview";
-import type { AdminOrder } from "@/lib/commerce/orders";
 import type { ShippingRule } from "@/lib/commerce/shipping";
 
 const shippingExample: ShippingRule = { id: "example-north", region: "Example region", prefix: "110", chargePaise: 5000, priority: 10, enabled: true };
-const orderExample: AdminOrder = {
-  reference: "EXAMPLE-ORDER", fulfillment: "PACKED", payment: "PAID",
-  customer: { name: "Example customer", email: "customer@example.test", phone: "Example phone", address: "Example delivery address" },
-  items: [{ id: "sample-spice-100", title: "Example Spice Blend", pack: "100 g", quantity: 2, unitPaise: 12000 }],
-  subtotalPaise: 24000, shippingPaise: 5000, totalPaise: 29000,
-};
-
 const previewMetrics = [
   { label: "Total revenue", icon: "revenue", value: null },
   { label: "Total orders", icon: "orders", value: null },
@@ -46,17 +37,16 @@ async function PreviewContent({ params }: Pick<PageProps<"/admin-preview/[[...se
   const { section = [] } = await params;
   if (section[0] === "products") return <ProductsPreview segments={section.slice(1)} />;
   if (section[0] === "inventory") return <InventoryPreview segments={section.slice(1)} />;
-  if (section[0] === "shipping" || section[0] === "orders") {
-    const view = section[0];
+  if (section[0] === "orders" && section.length === 1) {
+    return <AdminShell active="orders" title="Orders"><PageHeader title="Order queue" description="Use the connected administrator portal to manage COD orders." /></AdminShell>;
+  }
+  if (section[0] === "shipping") {
     const examples = section.length === 2 && section[1] === "examples";
     if (section.length > 1 && !examples) notFound();
-    const base = previewHref(view);
-    return (
-      <AdminShell active={view} title={view === "shipping" ? "Shipping" : "Orders"}>
-        {view === "shipping" ? <ShippingPreview key={String(examples)} rules={examples ? [shippingExample] : undefined} examplesHref={examples ? base : `${base}/examples`} /> :
-          <OrdersPreview key={String(examples)} orders={examples ? [orderExample] : undefined} exampleHref={examples ? base : `${base}/examples`} />}
-      </AdminShell>
-    );
+    const base = previewHref("shipping");
+    return <AdminShell active="shipping" title="Shipping">
+      <ShippingPreview key={String(examples)} rules={examples ? [shippingExample] : undefined} examplesHref={examples ? base : `${base}/examples`} />
+    </AdminShell>;
   }
   if (section.length > 1) notFound();
 

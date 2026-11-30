@@ -1,35 +1,16 @@
-# Developer 2 handover
+# COD developer handoff
 
-## Implemented
+Developer 1 owns the storefront, cart and checkout experience. Developer 2 owns Supabase, administrator authorization, inventory and order operations.
 
-- Supabase Auth and administrator membership checks for protected admin routes. The admin UI covers the dashboard, catalog and image management, variants, pricing, inventory, shipping rules, and order fulfillment.
-- Checkout uses the shared cart. The database validates prices, stock, and exact pincode coverage, computes shipping, and creates COD orders and deducts stock in one transaction. An idempotency key handles retries.
-- Admin order fulfillment has guarded forward transitions and courier tracking fields. Customer tracking requires the order reference and a private tracking code.
+- `stock_qty` is available sellable inventory. The product and cart read live stock. Checkout checks authoritative stock, prices, shipping and totals and stores item snapshots. Pending orders do not reserve stock.
+- An administrator can accept or reject a pending order. Acceptance locks the order and variants and deducts all required quantities together. Rejection leaves stock unchanged. The order stays pending if acceptance cannot fulfill every variant.
+- Cancellation requires a reason and an operator attestation that the order has not been dispatched and the stock is available to restore. Completion requires confirmation of delivery and COD collection. Only completion marks the COD payment paid. There is no post-dispatch return workflow. Events record the administrator, time, status and reason where applicable.
+- The default order queue shows pending orders. Filter by status, search for an exact reference, or select **Legacy orders** to read historical records. Legacy stock deductions are preserved and legacy orders are read-only in the new workflow.
+- Checkout stores a signed attempt token in browser storage. Web Locks coordinate submissions between tabs. An uncommitted attempt expires after 24 hours. A committed receipt is recoverable through the saved token even after that window, while the signing secret remains stable. Dismissing the receipt forgets the saved token. Browser storage contains no contact or address fields.
+- Local testing accepts any correctly formatted six-digit Indian pincode, charges ₹50 below ₹999, and ships free at ₹999 or above. The administrator reviews delivery feasibility before acceptance. After migration 006, hosted checkout accepts requests for any correctly formatted six-digit Indian pincode using the approved Standard India Shipping rule. Delivery feasibility is reviewed before administrator acceptance.
 
-## Supabase
+## Before production
 
-Shared project `hfynmturlovczwgbtkfr` has RLS enabled on the five existing commerce tables. The public schema contains `products`, `product_variants`, `shipping_rules`, `orders`, and `order_items`. The private schema `mb_private` contains `administrators`, `delivery_pincodes`, `tracking_budget`, and `payment_captures`. The `product-images` Storage bucket has public reads and administrator-only writes.
+Reconcile the shared schema and historical statuses against `supabase/activation-preflight.sql`, review existing numeric values and constraints, and approve the forward migration separately. Existing migrations 001–004 are historical. Migration 005 revokes obsolete RPC execution while preserving rows and objects. Apply the app and database changes together during the approved rollout. Disable COD during rollout, since old and new app versions use different order entry points.
 
-| Migration | Shared project status |
-| --- | --- |
-| 001 Catalog visibility | Existing policies, grants, RLS, and indexes verified. Recorded as applied. |
-| 002 Admin and Storage | Applied. Adds membership, catalog authorization, and image Storage. |
-| 003 Checkout and tracking | Applied. Adds exact pincode mappings, COD, fulfillment, and private tracking. |
-| 004 Payment event ledger | Applied. Adds durable capture deduplication. |
-
-Post-migration checks confirmed two public products, three variants, preserved shipping values, and denial of anonymous order reads.
-
-## Configuration before release
-
-1. Approve an existing verified Supabase Auth user by email or UUID. Confirm the UUID under **Authentication → Users**. An authorized operator can then insert that UUID into `mb_private.administrators (user_id)` with `ON CONFLICT (user_id) DO NOTHING`. Access can be revoked by removing the membership. Verify member and non-member access and revocation before setting `MB_ADMIN_ENABLED=true`.
-2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` for the storefront. Configure `SUPABASE_SERVICE_ROLE_KEY` and a long, stable random `MB_COMMERCE_SECRET` in the server environment for commerce actions. Keep them private. Verify the trusted `x-vercel-forwarded-for` header on the eventual deployment.
-3. Confirm INR rupee units, the existing ₹50 standard charge, free shipping from ₹999 inclusive, and the exact approved COD pincodes. The existing rule permits COD. Add only approved pincode-to-rule mappings. Set `MB_INR_UNITS_CONFIRMED`, `MB_COD_ENABLED`, and `MB_TRACKING_ENABLED` individually after approval and verification.
-4. Defer Razorpay until requested by the client. Keep `MB_RAZORPAY_TEST_WEBHOOK_ENABLED=false` and the Razorpay variables blank. Client and server payment checkout, reconciliation, and inventory reservation, expiry, and release remain pending.
-
-## Final joint verification
-
-Lint, TypeScript, production build, five targeted fixture tests, and desktop/mobile cart-to-checkout smoke tests passed. Before deployment, both developers should verify:
-
-- Hosted Auth sign-in, sign-out, expiry, membership revocation, and denial for non-members. Exercise dashboard, catalog and variant edits, pricing, inventory, shipping, and Storage uploads with approved test accounts.
-- Simultaneous last-unit checkout with independent database connections, order retries, shipping boundary and unapproved pincodes, fulfillment, and tracking privacy using isolated records.
-- Desktop and mobile catalog, product variants, cart persistence, checkout, and tracking on the agreed release revision. Reconcile the ZIP-based storefront baseline with Developer 1’s GitHub history before signing off. Schedule Vercel deployment after Developer 1 completes his remaining work and both developers approve the release.
+Run the [isolated workflow](supabase/README.md) first. Verify real Supabase sign-in, refresh, logout, non-member denial and membership revocation. Before hosted checkout activation, verify platform-controlled request attribution, production delivery rules, browser receipt recovery, and the approved dispatch/cancellation procedure. Keep the checkout signing secret stable across the rollout.

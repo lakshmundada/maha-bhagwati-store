@@ -7,7 +7,7 @@ import { getSupabaseEnvironment } from "@/lib/supabase/env";
 import { commerceAccess } from "@/lib/supabase/commerce";
 import { checkoutErrors, checkoutFields } from "@/lib/commerce/checkout";
 import { pincodePattern } from "@/lib/commerce/shipping";
-import { createHash, createHmac } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 export async function checkCart(input: unknown): Promise<CartCheckResult> {
   const lines = parseCartCheckLines(input);
@@ -51,17 +51,17 @@ function orderLines(input: unknown) {
 export async function quoteCod(input: unknown, pincode: string) {
   const lines = orderLines(input);
   if (!lines || typeof pincode !== "string" || !pincodePattern.test(pincode)) return null;
-  const access = await commerceAccess("cod");
+  const access = await commerceAccess("quote");
   if (!access) return null;
   const budget = await access.client.rpc("mb_consume_commerce_budget", { p_bucket: access.bucket }).abortSignal(AbortSignal.timeout(8000));
   if (budget.error || budget.data !== true) return null;
-  const { data, error } = await access.client.rpc("mb_quote_cod", { p_lines: lines, p_pincode: pincode }).abortSignal(AbortSignal.timeout(8000));
+  const { data, error } = await access.client.rpc(access.localDelivery ? "mb_quote_local_cod" : "mb_quote_cod", { p_lines: lines, p_pincode: pincode }).abortSignal(AbortSignal.timeout(8000));
   return !error ? data?.[0] ?? null : null;
 }
 
-export async function placeCod(input: unknown, contact: Record<string, string>, expectedTotal: number, key: string) {
+export async function placeCod(input: unknown, contact: Record<string, string>, expectedTotal: number, token: string) {
   const lines = orderLines(input);
-  if (!lines || !contact || typeof contact !== "object" || typeof key !== "string" || !uuid.test(key) ||
+  if (!lines || !contact || typeof contact !== "object" ||
       typeof expectedTotal !== "number" || !/^\d{1,8}(?:\.\d{1,2})?$/.test(String(expectedTotal)) ||
       !Number.isSafeInteger(Math.round(expectedTotal * 100))) return null;
   const fields = new FormData();
@@ -71,19 +71,49 @@ export async function placeCod(input: unknown, contact: Record<string, string>, 
     fields.set(name, value);
   }
   if (Object.keys(checkoutErrors(fields)).length) return null;
-  const access = await commerceAccess("cod");
+  const access = await commerceAccess("submit");
   if (!access) return null;
+  const attempt = readAttempt(token, access.secret);
+  if (!attempt) return null;
   const budget = await access.client.rpc("mb_consume_commerce_budget", { p_bucket: access.bucket }).abortSignal(AbortSignal.timeout(8000));
   if (budget.error || budget.data !== true) return null;
-  const code = createHmac("sha256", access.secret).update(`tracking:${key}`).digest("base64url");
-  const { data, error } = await access.client.rpc("mb_place_cod_order", {
-    p_key: key,
+  const { data, error } = await access.client.rpc("mb_submit_pending_cod", {
+    ...attempt,
     p_lines: lines,
-    p_contact: { name: contact.fullName.trim(), email: contact.email.trim(), phone: contact.phone.trim().replace(/[\s-]/g, "") },
+    p_contact: { name: contact.fullName.trim(), phone: contact.phone.trim().replace(/[\s-]/g, "") },
     p_address: { line1: contact.line1.trim(), line2: contact.line2.trim(), city: contact.city.trim(), state: contact.state.trim(), pincode: contact.pincode.trim() },
-    p_tracking_digest: createHash("sha256").update(code).digest("hex"),
     p_expected_total: expectedTotal,
+    p_local_delivery: access.localDelivery,
   }).abortSignal(AbortSignal.timeout(15000));
   if (error?.code === "P0001") return { status: "changed" as const };
-  return error || !data?.[0] ? null : { status: "placed" as const, reference: data[0].order_number, trackingCode: code };
+  return error || !data?.[0] ? null : { status: "placed" as const, reference: data[0].order_number };
+}
+
+function signAttempt(value: string, secret: string) {
+  return createHmac("sha256", secret).update(`checkout-attempt:${value}`).digest("hex");
+}
+
+function readAttempt(token: unknown, secret: string) {
+  if (typeof token !== "string" || !/^[a-f\d-]{36}\.\d{13}\.[a-f\d]{64}$/.test(token)) return null;
+  const [key, expiry, signature] = token.split(".");
+  if (!uuid.test(key) || !timingSafeEqual(Buffer.from(signature), Buffer.from(signAttempt(`${key}.${expiry}`, secret)))) return null;
+  return { p_key: key, p_expires: new Date(Number(expiry)).toISOString() };
+}
+
+export async function beginCodAttempt() {
+  const access = await commerceAccess("submit");
+  if (!access) return null;
+  const value = `${randomUUID()}.${Date.now() + 24 * 60 * 60 * 1000}`;
+  return `${value}.${signAttempt(value, access.secret)}`;
+}
+
+export async function recoverCodReceipt(token: string) {
+  const access = await commerceAccess("receipt");
+  if (!access) return null;
+  const attempt = readAttempt(token, access.secret);
+  if (!attempt) return null;
+  const budget = await access.client.rpc("mb_consume_commerce_budget", { p_bucket: access.bucket }).abortSignal(AbortSignal.timeout(8000));
+  if (budget.error || budget.data !== true) return null;
+  const { data, error } = await access.client.rpc("mb_recover_cod_receipt", attempt).abortSignal(AbortSignal.timeout(8000));
+  return error ? null : data?.[0] ?? null;
 }

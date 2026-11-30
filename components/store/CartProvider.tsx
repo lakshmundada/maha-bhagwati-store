@@ -8,20 +8,30 @@ import {
   useMemo,
   useState,
 } from "react";
+import { checkCart } from "@/app/(store)/checkout/actions";
 import type { CartItem } from "@/types/database";
 
 const CART_STORAGE_KEY = "maha_bhagwati_cart";
 
+export function cartSelection(items: readonly Pick<CartItem, "variantId" | "quantity" | "price">[]) {
+  return JSON.stringify(items.map(({ variantId, quantity, price }) => [variantId, quantity, price]).sort());
+}
+
+export function savedCartSelection() {
+  return cartSelection(parseCartItems(localStorage.getItem(CART_STORAGE_KEY) ?? "[]"));
+}
+
 interface CartContextValue {
   items: CartItem[];
   isHydrated: boolean;
-  addItem: (item: CartItem) => void;
+  addItem: (item: CartItem) => Promise<boolean>;
   removeItem: (variantId: string) => void;
   updateQuantity: (variantId: string, quantity: number) => void;
-  clearCart: () => void;
+  clearCartIfMatching: (selection: string) => void;
   totalItems: number;
   subtotal: number;
   isOpen: boolean;
+  inventoryMessage: string;
   openCart: () => void;
   closeCart: () => void;
 }
@@ -32,6 +42,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [isHydrated, setIsHydrated] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
+  const [inventoryMessage, setInventoryMessage] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -71,38 +82,60 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isHydrated, items]);
 
-  const addItem = useCallback((item: CartItem) => {
-    const maxStock = Math.floor(item.maxStock);
-    if (!Number.isFinite(item.maxStock) || maxStock < 1) {
-      return;
-    }
-
-    const requestedQuantity = Number.isFinite(item.quantity)
-      ? Math.floor(item.quantity)
-      : 1;
-    const quantity = Math.max(1, Math.min(requestedQuantity, maxStock));
-    const newItem = { ...item, maxStock, quantity };
-
-    setItems((currentItems) => {
-      const existingItem = currentItems.find(
-        (currentItem) => currentItem.variantId === item.variantId,
-      );
-
-      if (!existingItem) {
-        return [...currentItems, newItem];
+  useEffect(() => {
+    function syncCart(event: StorageEvent) {
+      if (event.key !== CART_STORAGE_KEY || event.storageArea !== localStorage) return;
+      try {
+        setItems(parseCartItems(localStorage.getItem(CART_STORAGE_KEY) ?? "[]"));
+      } catch {
+        setInventoryMessage("The saved cart could not be loaded. Reload before checkout.");
       }
-
-      const updatedQuantity = Math.min(
-        existingItem.quantity + quantity,
-        maxStock,
-      );
-      return currentItems.map((currentItem) =>
-        currentItem.variantId === item.variantId
-          ? { ...newItem, quantity: updatedQuantity }
-          : currentItem,
-      );
-    });
+    }
+    window.addEventListener("storage", syncCart);
+    return () => window.removeEventListener("storage", syncCart);
   }, []);
+
+  const cartVariants = JSON.stringify(items.map(({ variantId }) => variantId));
+  useEffect(() => {
+    const variantIds: string[] = JSON.parse(cartVariants);
+    if (!isHydrated || !variantIds.length) return;
+    let active = true;
+    void checkCart(variantIds.map((variantId) => ({ variantId, quantity: 1 }))).then((result) => {
+      if (!active) return;
+      if (result.status !== "checked") {
+        setInventoryMessage("Current stock could not be checked. Try again before increasing quantities.");
+        return;
+      }
+      const stock = new Map(result.items.map((item) => [item.variantId, item.stock]));
+      setItems((current) => current.map((item) =>
+        stock.has(item.variantId) ? { ...item, maxStock: stock.get(item.variantId)! } : item));
+      setInventoryMessage("");
+    }).catch(() => {
+      if (active) setInventoryMessage("Current stock could not be checked.");
+    });
+    return () => { active = false; };
+  }, [cartVariants, isHydrated, isOpen]);
+
+  const addItem = useCallback(async (item: CartItem) => {
+    if (!Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 9999) return false;
+    try {
+      const result = await checkCart([{ variantId: item.variantId, quantity: item.quantity }]);
+      if (result.status !== "checked" || !result.items[0]?.available || result.items[0].price !== item.price) return false;
+      const maxStock = Math.min(result.items[0].stock, 9999);
+      const existing = items.find((line) => line.variantId === item.variantId)?.quantity ?? 0;
+      if (existing + item.quantity > maxStock || (!existing && items.length >= 100)) return false;
+      setItems((currentItems) => {
+        const current = currentItems.find((line) => line.variantId === item.variantId);
+        const quantity = (current?.quantity ?? 0) + item.quantity;
+        if (quantity > maxStock || (!current && currentItems.length >= 100)) return currentItems;
+        const updated = { ...item, maxStock, quantity };
+        return current ? currentItems.map((line) => line.variantId === item.variantId ? updated : line) : [...currentItems, updated];
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [items]);
 
   const removeItem = useCallback((variantId: string) => {
     setItems((currentItems) =>
@@ -110,37 +143,38 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
-  const updateQuantity = useCallback(
-    (variantId: string, quantity: number) => {
-      if (!Number.isFinite(quantity)) {
-        console.error("Cart quantity must be a finite number.");
+  const updateQuantity = useCallback(async (variantId: string, quantity: number) => {
+    if (!Number.isSafeInteger(quantity) || quantity < 0) return;
+    const item = items.find((line) => line.variantId === variantId);
+    if (!item) return;
+    if (quantity === 0) { removeItem(variantId); return; }
+    let maxStock = item.maxStock;
+    if (quantity > item.quantity) {
+      if (quantity > 9999) return;
+      try {
+        const result = await checkCart([{ variantId, quantity }]);
+        if (result.status !== "checked") throw new Error("Stock unavailable");
+        maxStock = Math.min(result.items[0]?.stock ?? 0, 9999);
+        if (!result.items[0]?.available) {
+          setItems((current) => current.map((line) => line.variantId === variantId ? { ...line, maxStock } : line));
+          setInventoryMessage(`Only ${maxStock} available for ${item.name}. Reduce the quantity or remove it.`);
+          return;
+        }
+        setInventoryMessage("");
+      } catch {
+        setInventoryMessage("Current stock could not be checked. Try again before increasing quantities.");
         return;
       }
+    }
+    setItems((current) => current.map((line) =>
+      line.variantId === variantId && line.quantity === item.quantity ? { ...line, quantity, maxStock } : line));
+  }, [items, removeItem]);
 
-      setItems((currentItems) =>
-        currentItems.flatMap((item) => {
-          if (item.variantId !== variantId) {
-            return [item];
-          }
-
-          if (quantity < 1 || item.maxStock < 1) {
-            return [];
-          }
-
-          const boundedQuantity = Math.min(
-            Math.floor(quantity),
-            Math.floor(item.maxStock),
-          );
-          return boundedQuantity > 0
-            ? [{ ...item, quantity: boundedQuantity }]
-            : [];
-        }),
-      );
-    },
-    [],
-  );
-
-  const clearCart = useCallback(() => setItems([]), []);
+  const clearCartIfMatching = useCallback((selection: string) => {
+    if (savedCartSelection() !== selection) return;
+    localStorage.setItem(CART_STORAGE_KEY, "[]");
+    setItems((current) => cartSelection(current) === selection ? [] : current);
+  }, []);
   const openCart = useCallback(() => setIsOpen(true), []);
   const closeCart = useCallback(() => setIsOpen(false), []);
 
@@ -160,19 +194,21 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       addItem,
       removeItem,
       updateQuantity,
-      clearCart,
+      clearCartIfMatching,
       totalItems,
       subtotal,
       isOpen,
+      inventoryMessage,
       openCart,
       closeCart,
     }),
     [
       addItem,
-      clearCart,
+      clearCartIfMatching,
       closeCart,
       isHydrated,
       isOpen,
+      inventoryMessage,
       items,
       openCart,
       removeItem,
@@ -206,17 +242,12 @@ function parseCartItems(serializedCart: string): CartItem[] {
 
   const itemsByVariant = new Map<string, CartItem>();
   for (const item of validItems) {
-    const maxStock = Math.floor(item.maxStock);
-    if (maxStock < 1 || item.quantity < 1) {
-      continue;
-    }
-
-    const quantity = Math.min(Math.floor(item.quantity), maxStock);
-    const existingItem = itemsByVariant.get(item.variantId);
-    itemsByVariant.set(item.variantId, {
+    const variantId = item.variantId.toLowerCase();
+    const existingItem = itemsByVariant.get(variantId);
+    itemsByVariant.set(variantId, {
       ...item,
-      maxStock,
-      quantity: Math.min((existingItem?.quantity ?? 0) + quantity, maxStock),
+      variantId,
+      quantity: (existingItem?.quantity ?? 0) + item.quantity,
     });
   }
 
@@ -232,6 +263,7 @@ function isCartItem(value: unknown): value is CartItem {
   return (
     typeof item.productId === "string" &&
     typeof item.variantId === "string" &&
+    /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(item.variantId) &&
     typeof item.name === "string" &&
     typeof item.slug === "string" &&
     typeof item.weightLabel === "string" &&
@@ -243,9 +275,10 @@ function isCartItem(value: unknown): value is CartItem {
     item.mrp >= 0 &&
     (typeof item.imageUrl === "string" || item.imageUrl === null) &&
     typeof item.quantity === "number" &&
-    Number.isFinite(item.quantity) &&
+    Number.isSafeInteger(item.quantity) &&
+    item.quantity > 0 &&
     typeof item.maxStock === "number" &&
-    Number.isFinite(item.maxStock) &&
+    Number.isSafeInteger(item.maxStock) &&
     item.maxStock >= 0
   );
 }

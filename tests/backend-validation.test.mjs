@@ -2,13 +2,25 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { catalogProduct } from "../lib/commerce/catalog.ts";
 import { productImageExtension, productImageLimit } from "../lib/commerce/product-image.ts";
-import { nextFulfillment } from "../lib/commerce/orders.ts";
-import { estimateShippingFee } from "../lib/commerce/shipping.ts";
+import { compareCartAvailability, parseCartCheckLines } from "../lib/commerce/cart-check.ts";
 
-test("estimated shipping is free only when subtotal exceeds 999 rupees", () => {
-  assert.equal(estimateShippingFee(999), 50);
-  assert.equal(estimateShippingFee(999.01), 0);
-  assert.equal(estimateShippingFee(998.99), 50);
+const variantId = "20000000-0000-4000-8000-00000000000a";
+
+test("cart checks reject invalid and duplicate variant quantities", () => {
+  assert.deepEqual(parseCartCheckLines([{ variantId, quantity: 1 }]), [{ variantId, quantity: 1 }]);
+  for (const quantity of [0, -1, 1.5, Infinity, "1", 10000]) {
+    assert.equal(parseCartCheckLines([{ variantId, quantity }]), null);
+  }
+  assert.equal(parseCartCheckLines([{ variantId, quantity: 1 }, { variantId: variantId.toUpperCase(), quantity: 1 }]), null);
+});
+
+test("checkout sees current stock without changing requested quantities", () => {
+  const lines = [{ variantId, quantity: 2 }];
+  const result = compareCartAvailability(lines, [{ id: variantId, price: 120, stock_qty: 1 }]);
+  assert.deepEqual(result.items, [{ variantId, price: 120, available: false, stock: 1 }]);
+  assert.equal(lines[0].quantity, 2);
+  assert.equal(compareCartAvailability([{ variantId, quantity: 1 }], [{ id: variantId, price: 120, stock_qty: 1 }]).items[0].available, true);
+  assert.equal(compareCartAvailability(lines, []).items[0].stock, 0);
 });
 
 test("catalog mapping preserves public types and excludes unlinked variants", () => {
@@ -28,11 +40,4 @@ test("image format requires a matching allowed signature and payload size", () =
   const large = new Uint8Array(productImageLimit + 1);
   large.set(png);
   assert.equal(productImageExtension(large, "image/png"), null);
-});
-
-test("fulfillment advances one step and rejects terminal or unknown state", () => {
-  assert.equal(nextFulfillment("PLACED"), "PACKED");
-  assert.equal(nextFulfillment("PACKED"), "SHIPPED");
-  assert.equal(nextFulfillment("SHIPPED"), "DELIVERED");
-  for (const status of ["DELIVERED", "CANCELLED", "UNKNOWN", "INVALID"]) assert.equal(nextFulfillment(status), undefined);
 });

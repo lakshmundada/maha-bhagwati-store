@@ -57,7 +57,9 @@ async function loadProduct(
   slug: string,
 ): Promise<ProductWithVariants | null> {
   try {
-    const supabase = createSupabaseClient<Database>(url, anonKey);
+    const supabase = createSupabaseClient<Database>(url, anonKey, {
+      global: { fetch: (input, options) => fetch(input, { ...options, cache: "no-store" }) },
+    });
     const { data: product, error } = await supabase
       .from("products")
       .select("id, title, slug, category, description, ingredients, allergens, shelf_life, fssai_no, is_veg, image_url, is_active, created_at, product_variants(id, product_id, weight_label, price, mrp, stock_qty, sku)")

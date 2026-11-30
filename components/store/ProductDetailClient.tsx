@@ -18,7 +18,9 @@ export default function ProductDetailClient({
     initialVariant?.id ?? "",
   );
   const [quantity, setQuantity] = useState(1);
-  const { addItem, openCart } = useCart();
+  const [adding, setAdding] = useState(false);
+  const [cartError, setCartError] = useState("");
+  const { items, addItem, openCart } = useCart();
 
   const selectedVariant =
     product.product_variants.find(
@@ -27,19 +29,24 @@ export default function ProductDetailClient({
     initialVariant ??
     null;
   const stock = selectedVariant?.stock_qty ?? 0;
-  const displayedQuantity = stock > 0 ? Math.min(quantity, stock) : 0;
+  const inCart = items.find((item) => item.variantId === selectedVariant?.id)?.quantity ?? 0;
+  const remaining = Math.max(0, Math.min(stock, 9999) - inCart);
+  const displayedQuantity = remaining > 0 ? quantity : 0;
 
   function selectVariant(variant: ProductVariant) {
     setSelectedVariantId(variant.id);
     setQuantity(1);
+    setCartError("");
   }
 
-  function addToCart() {
-    if (!selectedVariant || stock < 1) {
+  async function addToCart() {
+    if (!selectedVariant || adding || quantity > remaining) {
       return;
     }
 
-    addItem({
+    setAdding(true);
+    setCartError("");
+    const added = await addItem({
       productId: product.id,
       variantId: selectedVariant.id,
       name: product.title,
@@ -51,7 +58,9 @@ export default function ProductDetailClient({
       quantity: displayedQuantity,
       maxStock: selectedVariant.stock_qty,
     });
-    openCart();
+    setAdding(false);
+    if (added) { setQuantity(1); openCart(); }
+    else setCartError("Unable to add this quantity. Refresh to check current stock or pricing.");
   }
 
   return (
@@ -167,7 +176,7 @@ export default function ProductDetailClient({
                   : "text-[#B91C1C]"
               }`}
             >
-              {stock > 0 ? "In Stock" : "Out of Stock"}
+              {stock > 0 ? `${stock} available` : "Out of stock"}
             </p>
 
             <div className="mt-6 flex flex-wrap items-center gap-4">
@@ -178,7 +187,7 @@ export default function ProductDetailClient({
                 <button
                   type="button"
                   aria-label="Decrease quantity"
-                  disabled={stock < 1 || displayedQuantity <= 1}
+                  disabled={adding || displayedQuantity <= 1}
                   onClick={() => setQuantity((current) => Math.max(1, current - 1))}
                   className="min-h-[44px] min-w-[44px] text-lg text-[#292524] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B45309] disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -190,9 +199,9 @@ export default function ProductDetailClient({
                 <button
                   type="button"
                   aria-label="Increase quantity"
-                  disabled={stock < 1 || displayedQuantity >= stock}
+                  disabled={adding || remaining < 1 || displayedQuantity >= remaining}
                   onClick={() =>
-                    setQuantity((current) => Math.min(stock, current + 1))
+                    setQuantity((current) => Math.min(remaining, current + 1))
                   }
                   className="min-h-[44px] min-w-[44px] text-lg text-[#292524] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B45309] disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -202,7 +211,7 @@ export default function ProductDetailClient({
 
               <button
                 type="button"
-                disabled={!selectedVariant || stock < 1}
+                disabled={!selectedVariant || adding || quantity > remaining}
                 onClick={addToCart}
                 className="min-h-[44px] flex-1 rounded-lg bg-[#B45309] px-6 text-sm font-semibold text-white hover:bg-[#92400E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#92400E] disabled:cursor-not-allowed disabled:bg-[#57534E]"
               >
@@ -216,6 +225,8 @@ export default function ProductDetailClient({
           aria-labelledby="specifications-heading"
           className="mt-10 rounded-xl border border-[#E7E5E4] bg-white p-5 shadow-sm sm:mt-12 sm:p-7"
         >
+          {cartError && <p role="alert" className="mb-3 text-sm text-red-800">{cartError}</p>}
+          {stock > 0 && quantity > remaining && <p className="mb-3 text-sm text-stone-600">{remaining === 0 ? "Your cart already uses the available stock." : "Reduce the quantity to the available stock."}</p>}
           <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
             <h2
               id="specifications-heading"
