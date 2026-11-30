@@ -105,6 +105,18 @@ export interface Database {
     };
     Views: Record<never, never>;
     Functions: {
+      mb_guest_order_status: {
+        Args: { p_reference: string; p_mobile: string };
+        Returns: {
+          order_number: string;
+          created_at: string | null;
+          updated_at: string | null;
+          items: { title: string; quantity: number }[];
+          total_amount: number;
+          order_status: import("../lib/commerce/orders").CodStatus;
+          payment_status: "PAID" | "PENDING";
+        }[];
+      };
       mb_is_admin: { Args: Record<never, never>; Returns: boolean };
       mb_update_variant: { Args: { p_variant: string; p_product: string; p_expected: number; p_stock: number; p_weight: string; p_sku: string; p_price: number; p_mrp: number }; Returns: boolean };
       mb_manage_cod_order: { Args: { p_order: string; p_operation: string; p_reason: string; p_attested: boolean }; Returns: string | null };

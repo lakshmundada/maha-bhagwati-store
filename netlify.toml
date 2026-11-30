@@ -7,3 +7,7 @@
 [[edge_functions]]
   function = "checkout-attribution"
   path = "/checkout"
+
+[[edge_functions]]
+  function = "checkout-attribution"
+  path = "/order-status"

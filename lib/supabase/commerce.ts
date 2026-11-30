@@ -41,7 +41,7 @@ export function commerceEnabled() {
     Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY && (process.env.MB_COMMERCE_SECRET?.length ?? 0) >= 32);
 }
 
-export async function commerceAccess(scope: "quote" | "submit" | "receipt") {
+export async function commerceAccess(scope: "quote" | "submit" | "receipt" | "order-status") {
   const secret = process.env.MB_COMMERCE_SECRET;
   if (!secret || !commerceEnabled()) return null;
   const request = await headers();

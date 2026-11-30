@@ -167,8 +167,10 @@ test("COD approval migration preserves legacy stock and enforces the managed lif
   const legacy = (await db.query("SELECT * FROM public.mb_place_cod_order($1,$2,$3,$4,$5,$6)", orderArgs)).rows[0];
   await db.query("UPDATE public.product_variants SET stock_qty=1 WHERE id=$1", [variant]);
   await db.exec(readFileSync(new URL("../supabase/migrations/20261128000500_cod_approval.sql", import.meta.url), "utf8"));
+  await db.exec(readFileSync(new URL("../supabase/migrations/20261128000600_hosted_cod_shipping.sql", import.meta.url), "utf8"));
+  await db.exec(readFileSync(new URL("../supabase/migrations/20261128000700_guest_order_status.sql", import.meta.url), "utf8"));
 
-  const useRole = async (role, sub = null) => {
+  const setRole = async (role, sub = null) => {
     await db.exec(`RESET ROLE; SET ROLE ${role}`);
     await db.query("SELECT set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub })]);
   };
@@ -178,7 +180,7 @@ test("COD approval migration preserves legacy stock and enforces the managed lif
   const line = (id, quantity = 1, price = 120) => ({ variant_id: id, quantity, expected_price: price });
   const submit = (index, lines = [line(variant)], total = 170, expires = future, pincode = "411009", local = true) =>
     db.query("SELECT * FROM public.mb_submit_pending_cod($1,$2,$3,$4,$5,$6,$7)", [
-      key(index), JSON.stringify(lines), JSON.stringify({ name: "Fixture", phone: "9999999999" }), JSON.stringify({ ...JSON.parse(orderArgs[3]), pincode }), expires, total, local,
+      key(index), JSON.stringify(lines), JSON.stringify({ name: "Fixture", phone: index === 2 ? "+919999999999" : "9999999999" }), JSON.stringify({ ...JSON.parse(orderArgs[3]), pincode }), expires, total, local,
     ]);
   const receipt = (index, expires = future) => db.query("SELECT * FROM public.mb_recover_cod_receipt($1,$2)", [key(index), expires]);
   const action = async (id, op, reason = "", attested = false) =>
@@ -187,8 +189,18 @@ test("COD approval migration preserves legacy stock and enforces the managed lif
     (await db.query("SELECT stock_qty FROM public.product_variants WHERE id=$1", [id])).rows[0].stock_qty;
   const order = async (reference) =>
     (await db.query("SELECT id,order_status,payment_status,managed_cod FROM public.orders WHERE order_number=$1", [reference])).rows[0];
+  const lookup = (reference, mobile = "9999999999") =>
+    db.query("SELECT * FROM public.mb_guest_order_status($1,$2)", [reference, mobile]);
+  const verifyStatus = async (reference, status, payment = "PENDING") => {
+    await setRole("service_role");
+    const { rows: [result] } = await lookup(reference);
+    assert.equal(result.order_status, status);
+    assert.equal(result.payment_status, payment);
+    assert.ok(result.updated_at >= result.created_at);
+    await setRole("authenticated", admin);
+  };
 
-  await useRole("service_role");
+  await setRole("service_role");
   await assert.rejects(db.query("SELECT * FROM public.mb_place_cod_order($1,$2,$3,$4,$5,$6)", orderArgs), { code: "42501" });
   await assert.rejects(db.query("SELECT * FROM public.mb_track_order($1,$2,$3)", [legacy.order_number, digest, digest]), { code: "42501" });
   await assert.rejects(db.query("SELECT public.mb_record_payment_capture('evt','pay','provider',17000)"), { code: "42501" });
@@ -203,6 +215,25 @@ test("COD approval migration preserves legacy stock and enforces the managed lif
   const first = (await submit(1)).rows[0];
   const second = (await submit(2)).rows[0];
   const rejectable = (await submit(3)).rows[0];
+  assert.match(first.order_number, /^MB-[A-F0-9]{32}$/);
+  for (const [reference, mobile] of [
+    [first.order_number, "9999999998"], ["MB-" + "F".repeat(32), "9999999999"],
+    ["", ""], [first.order_number, "invalid"], [legacy.order_number, "9999999999"],
+  ]) assert.deepEqual((await lookup(reference, mobile)).rows, []);
+  const { rows: [guest] } = await lookup(first.order_number);
+  assert.deepEqual(Object.keys(guest).sort(), [
+    "created_at", "items", "order_number", "order_status", "payment_status", "total_amount", "updated_at",
+  ]);
+  assert.equal(guest.order_status, "PENDING_APPROVAL");
+  assert.deepEqual(guest.items, [{ title: "Fixture Active", quantity: 1 }]);
+  assert.equal(Number(guest.total_amount), 170);
+  const lookupBucket = "b".repeat(64);
+  for (let attempt = 1; attempt <= 11; attempt++) {
+    const { rows: [{ allowed }] } = await db.query(
+      "SELECT public.mb_consume_commerce_budget($1) AS allowed", [lookupBucket],
+    );
+    assert.equal(allowed, attempt <= 10);
+  }
   assert.deepEqual((await submit(1)).rows[0], first);
   assert.deepEqual((await receipt(1, expired)).rows[0], { status: "placed", reference: first.order_number, cart: [[variant, 1, 120]] });
   assert.deepEqual((await receipt(5)).rows[0], { status: "missing", reference: null, cart: null });
@@ -215,15 +246,19 @@ test("COD approval migration preserves legacy stock and enforces the managed lif
   assert.equal(legacyOrder.managed_cod, false);
   assert.equal(legacyOrder.order_status, "PLACED");
 
-  await useRole("authenticated", member);
+  await setRole("authenticated", member);
+  await assert.rejects(lookup(first.order_number), { code: "42501" });
   await assert.rejects(action(firstOrder.id, "accept"), { code: "42501" });
   await assert.rejects(db.query("UPDATE public.product_variants SET stock_qty=42"), { code: "42501" });
-  await useRole("anon");
+  await setRole("anon");
+  await assert.rejects(lookup(first.order_number), { code: "42501" });
+  await assert.rejects(db.query("SELECT customer_phone FROM public.orders"), { code: "42501" });
   await assert.rejects(receipt(1), { code: "42501" });
   await assert.rejects(action(firstOrder.id, "accept"), { code: "42501" });
-  await useRole("authenticated", admin);
+  await setRole("authenticated", admin);
   assert.match(await action(legacyOrder.id, "cancel", "Legacy", true), /unavailable/);
   assert.equal(await action(firstOrder.id, "accept"), null);
+  await verifyStatus(first.order_number, "CONFIRMED");
   assert.equal(await inventory(), 0);
   assert.equal((await order(first.order_number)).payment_status, "PENDING");
   assert.match(await action(firstOrder.id, "accept"), /status changed/);
@@ -231,14 +266,17 @@ test("COD approval migration preserves legacy stock and enforces the managed lif
   assert.equal((await order(second.order_number)).order_status, "PENDING_APPROVAL");
   assert.equal((await db.query("SELECT public.mb_update_variant($1,$2,1,9,'100 g','FIX-A',120,150) AS saved", [variant, active])).rows[0].saved, false);
   assert.equal(await action(rejectableOrder.id, "reject", "Customer declined"), null);
+  await verifyStatus(rejectable.order_number, "REJECTED");
   assert.equal(await inventory(), 0);
   assert.match(await action(firstOrder.id, "cancel", "Cancelled"), /Invalid/);
   assert.equal(await action(firstOrder.id, "cancel", "Cancelled", true), null);
+  await verifyStatus(first.order_number, "CANCELLED");
   assert.match(await action(firstOrder.id, "cancel", "Duplicate", true), /status changed/);
   assert.equal(await inventory(), 1);
   assert.equal(await action(secondOrder.id, "accept"), null);
   assert.match(await action(secondOrder.id, "complete"), /Invalid/);
   assert.equal(await action(secondOrder.id, "complete", "", true), null);
+  await verifyStatus(second.order_number, "COMPLETED", "PAID");
   assert.equal((await order(second.order_number)).payment_status, "PAID");
   assert.equal(await inventory(), 0);
   assert.match(await action(secondOrder.id, "cancel", "Dispatched", true), /status changed/);
@@ -247,13 +285,13 @@ test("COD approval migration preserves legacy stock and enforces the managed lif
   assert.equal((await db.query("SELECT count(*)::int AS count FROM mb_private.cod_order_events WHERE actor_id=$1", [admin])).rows[0].count, 5);
   await db.query("UPDATE public.product_variants SET stock_qty=1, price=999, mrp=999 WHERE id=$1", [variant]);
   await db.query("UPDATE public.products SET is_active=true WHERE id=$1", [hidden]);
-  await useRole("service_role");
+  await setRole("service_role");
   assert.equal((await db.query("SELECT shipping_fee FROM public.mb_quote_local_cod($1,'411009')", [JSON.stringify([line(variant, 1, 999)])])).rows[0].shipping_fee, "0");
   const mixed = (await submit(4, [line(variant, 1, 999), line(hiddenVariant)], 1119)).rows[0];
   const mixedOrder = await order(mixed.order_number);
   await db.exec("RESET ROLE");
   await db.query("UPDATE public.product_variants SET stock_qty=0 WHERE id=$1", [hiddenVariant]);
-  await useRole("authenticated", admin);
+  await setRole("authenticated", admin);
   assert.match(await action(mixedOrder.id, "accept"), /Insufficient inventory/);
   assert.equal(await inventory(), 1);
   assert.equal((await order(mixed.order_number)).order_status, "PENDING_APPROVAL");

@@ -192,7 +192,8 @@ export function CheckoutForm({ codEnabled = false }: { codEnabled?: boolean }) {
     <h2 className="text-xl font-semibold">Cash-on-delivery order received</h2>
     <p>Your order has been received and is subject to confirmation by our team.</p>
     <p>Order reference: <strong>{placed.reference}</strong></p>
-    <p className="text-sm">Save your order reference for any questions about this order.</p>
+    <p className="text-sm">Save your order reference and use your registered mobile number to check your order status anytime.</p>
+    <Link href="/order-status" className="text-sm font-semibold text-amber-900 underline">Check Order Status</Link>
     <button type="button" onClick={dismissReceipt} className="min-h-11 font-semibold text-amber-800">Dismiss receipt</button>
     {recoveryMessage && <p role="alert">{recoveryMessage}</p>}
   </section>;
