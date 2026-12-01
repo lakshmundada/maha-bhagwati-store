@@ -1,0 +1,2 @@
+{"directory":".next/static","scannedJavaScript":31,"privilegedCredentialShapeMatches":0}
+Scan exit code: 0

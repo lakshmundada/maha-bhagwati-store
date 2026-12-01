@@ -1,0 +1,10 @@
+{"productTitle":"QA Edited","variant":{"stock_qty":2,"price":125,"mrp":150},"invalidContactOrderCount":0}
+✔ QA-F07 authorized product/variant writes and QA-B09 invalid contact (2860.928ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3594.4363

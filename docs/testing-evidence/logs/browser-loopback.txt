@@ -1,0 +1,24 @@
+▲ Next.js 16.4.6
+- Local:         http://127.0.0.1:3139
+- Network:       http://127.0.0.1:3139
+✓ Ready in 924ms
+✓ Running next.config.ts took 107ms
+{"browser":"Chrome/158.0.8127.37"}
+{"name":"catalogue-filter","status":"Pass"}
+{"name":"variant-and-cart","status":"Pass"}
+{"adminStatus":200,"location":null,"cache":"private, no-store"}
+{"name":"signed-out-admin","status":"Pass"}
+{"viewport":320,"scroll":320,"nav":true}
+{"viewport":390,"scroll":390,"nav":true}
+{"viewport":1280,"scroll":1280,"nav":true}
+{"name":"guest-layout-and-post","status":"Pass"}
+{"metric":"loopback GET body ms","serial":[75.168,71.844,52.962,58.898,45.057,23.674,38.051,29.354,38.893,30.757],"concurrent":[219.133,222.38,224.772,223.547]}
+{"name":"http-timing","status":"Pass"}
+{"network":[{"method":"GET","path":"/","status":200,"cache":"private, no-cache, no-store, max-age=0, must-revalidate"},{"method":"GET","path":"/order-status","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/order-status","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/images/logo.png","status":200,"cache":"public, max-age=0"},{"method":"GET","path":"/products/qa-fixture-chutney","status":200},{"method":"GET","path":"/products/qa-fixture-chutney","status":200,"cache":"private, no-cache, no-store, max-age=0, must-revalidate"},{"method":"GET","path":"/","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/order-status","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/order-status","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/","status":200,"cache":"s-maxage=31536000"},{"method":"POST","path":"/products/qa-fixture-chutney","status":200,"cache":"no-cache, no-store, max-age=0, must-revalidate"},{"method":"POST","path":"/products/qa-fixture-chutney","status":200,"cache":"no-cache, no-store, max-age=0, must-revalidate"},{"method":"POST","path":"/products/qa-fixture-chutney","status":200,"cache":"no-cache, no-store, max-age=0, must-revalidate"},{"method":"GET","path":"/checkout","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/admin/orders","status":200,"cache":"private, no-store"},{"method":"GET","path":"/admin/login","status":200,"cache":"private, no-store"},{"method":"GET","path":"/order-status","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/order-status","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/order-status","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/order-status","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/order-status","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/order-status","status":200,"cache":"s-maxage=31536000"},{"method":"GET","path":"/","status":200,"cache":"s-maxage=31536000"},{"method":"POST","path":"/order-status","status":200,"cache":"no-cache, no-store, max-age=0, must-revalidate"}],"consoleErrors":[]}
+▲ Next.js 16.4.6
+- Local:         http://127.0.0.1:3139
+- Network:       http://127.0.0.1:3139
+✓ Ready in 1515ms
+✓ Running next.config.ts took 137ms
+{"metric":"Chrome navigation loadEventEnd /","samples":[17661.3,4317.5,5840.5,1760.3,1837.4],"width":1280,"height":850,"browser":"Chrome/158.0.8127.37"}
+{"metric":"Chrome navigation loadEventEnd /order-status","samples":[929.6,2140.5,671,979.1,545.3],"width":1280,"height":850,"browser":"Chrome/158.0.8127.37"}

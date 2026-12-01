@@ -1,0 +1,8 @@
+﻿Test case ID,Requirement ID,Scenario,Operation,Expected,Actual,Status,Evidence
+QA-S01,RQ-ACL,Unauthorized admin DB mutation,Use nonmember and anonymous fixture roles,"Mutation, direct private read and lifecycle RPC denied",SQLSTATE 42501 and policy assertions passed,Pass,EV-02 logs/database-tests.txt
+QA-S02,RQ-ACL,Private routes without session,Request protected UI without cookies,Access denied or redirected to login,GET initially returned streamed HTTP 200 with private/no-store. Chrome navigated to /admin/login and displayed the login form.,Pass,EV-05 logs/browser-loopback.txt
+QA-S03,RQ-LOOK,Order disclosure and rate ceiling,"Wrong reference/mobile, role denial, attempts 1–11","No rows for invalid pair; first ten allowed, eleventh denied",SQL fixture assertions passed,Pass,EV-02 logs/database-tests.txt
+QA-S04,RQ-COD,Alter expected price or total,Send mismatched numeric inputs to synthetic checkout,Recheck detects mismatch and rejects submission,Price changed and total changed asserted,Pass,EV-02 logs/database-tests.txt
+QA-S05,RQ-ACL,Injection and script handling,Review parameter binding and text rendering; design authenticated isolated validation,User text remains data,No dynamic injection or script execution results,Not Tested,
+QA-S06,RQ-AUTH,"Session expiry, refresh and revocation",Use genuine isolated Auth sessions,"Invalid sessions rejected, refresh succeeds where authorized",No disposable Auth service with credentials,Blocked,
+QA-S07,RQ-ACL,Client bundle secret check,Scan compiled public JavaScript for known synthetic markers and privileged key shapes,No configured secret value repeated in client output,Scan exit code: 0. Narrow public JavaScript pattern check only.,Pass,EV-09 logs/client-artifact-scan.txt

@@ -1,0 +1,16 @@
+(node:15704) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/naman/VIT/Sem%205/Web%20Technology/CP_Branch3/branch3/lib/commerce/catalog.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\naman\VIT\Sem 5\Web Technology\CP_Branch3\branch3\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ cart checks reject invalid and duplicate variant quantities (14.321ms)
+✔ checkout sees current stock without changing requested quantities (0.5824ms)
+✔ catalog mapping preserves public types and excludes unlinked variants (0.4283ms)
+✔ image format requires a matching allowed signature and payload size (0.4992ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 651.9642

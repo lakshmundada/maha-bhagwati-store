@@ -1,0 +1,15 @@
+﻿Test case ID,Requirement ID,Scenario,Operation,Expected,Actual,Status,Evidence
+QA-I01,RQ-WEB,Frontend to backend validation,Submit malformed guest lookup on loopback browser,Form receives validation response via POST with private cache control,"Chrome fit 320, 390 and 1280 px widths; malformed data returned a visible validation message via POST 200 with no-store. URL query stayed empty.",Pass,EV-05 logs/browser-loopback.txt
+QA-I02,RQ-AUTH,Identity and PostgreSQL integration,"Map member, administrator and anonymous roles in fixture",Membership distinguishes authorized writes,Stubbed role and JWT claims; does not test Supabase Auth provider,Pass,EV-02 logs/database-tests.txt
+QA-I03,RQ-CAT,Admin edit reflected on storefront,Update product and check storefront visibility and invalidation,New catalogue data appears,No populated browser fixture,Not Tested,
+QA-I04,RQ-COD,Checkout to persisted order,Execute hosted submit and verify rows,Pending state and shipping fee persisted,SQL query asserted order and stock,Pass,EV-02 logs/database-tests.txt
+QA-I05,RQ-LIFE,Acceptance to inventory,Accept fixture order with one remaining unit,Stock 1 to 0; confirmed,Both state and inventory asserted,Pass,EV-02 logs/database-tests.txt
+QA-I06,RQ-LIFE,Cancellation to inventory,Cancel accepted fixture with correct attestation,Stock restored once,Both state and inventory asserted,Pass,EV-02 logs/database-tests.txt
+QA-I07,RQ-WEB,Hosted application integration,Access private app routes and perform smoke flow,"Styles, checkout, lookup and authorization on approved hosted deployment",No authenticated hosted browser session in this isolated run,Blocked,
+QA-I08,RQ-QUAL,TypeScript compile,Run tsc no emit,Exit 0,TypeScript exit code: 0,Pass,EV-07 logs/typescript-validation.txt
+QA-I09,RQ-QUAL,Repository lint,Run npm run lint,Exit 0,Lint exit code: 0,Pass,EV-06 logs/eslint-output.txt
+QA-I10,RQ-QUAL,Offline Netlify adapter build,Run complete production build with loopback placeholders,Build success and server/edge bundles,Build exit code: 0,Pass,EV-08 logs/production-build.txt
+QA-I11,RQ-WEB,Desktop/mobile route fit,Render loopback UI on Chrome desktop and mobile widths,Navigation visible and no horizontal overflow,"Chrome fit 320, 390 and 1280 px widths; malformed data returned a visible validation message via POST 200 with no-store. URL query stayed empty.",Pass,EV-05 logs/browser-loopback.txt
+QA-I12,RQ-WEB,Cross-browser coverage,Run Firefox and Safari checks,Core flow works across engines,No cross-engine run,Not Tested,
+QA-I13,RQ-PERF,Loopback HTTP timing,Measure serialized and low-concurrency local GETs,Record sample timings; no SLA assumed,Ten sequential and four low-concurrency local responses returned 200. Individual timings are in the browser log.,Pass,EV-05 logs/browser-loopback.txt
+QA-I14,RQ-UAT,Client acceptance,Client executes approved UAT scenarios and signs decision,Documented approval,No actual client sign-off in this run,Not Tested,

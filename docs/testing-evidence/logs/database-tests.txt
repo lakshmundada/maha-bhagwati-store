@@ -1,0 +1,49 @@
+✖ migration 001 keeps the existing matching policy, adds missing policy, and rejects security drift (4030.1251ms)
+✔ isolated migrations enforce admin, Storage, checkout replay, tracking, fulfillment, and ledger boundaries (14221.5017ms)
+✔ COD approval migration preserves legacy stock and enforces the managed lifecycle (27215.9337ms)
+✔ hosted COD uses the approved database rule without pincode mappings (32196.0746ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 79607.5573
+
+✖ failing tests:
+
+test at tests\supabase-migrations.test.mjs:65:1
+✖ migration 001 keeps the existing matching policy, adds missing policy, and rejects security drift (4030.1251ms)
+  error: syntax error at or near "Get"
+      at pe.Oe (file:///C:/Users/naman/AppData/Local/Temp/mb-guest-pglite-eb71ba10991e411fb7fcb7ac4a9e5b6f/node_modules/@electric-sql/pglite/dist/chunk-DFZEZSL3.js:1:18272)
+      at pe.tt (file:///C:/Users/naman/AppData/Local/Temp/mb-guest-pglite-eb71ba10991e411fb7fcb7ac4a9e5b6f/node_modules/@electric-sql/pglite/dist/chunk-DFZEZSL3.js:1:15658)
+      at pe.parse (file:///C:/Users/naman/AppData/Local/Temp/mb-guest-pglite-eb71ba10991e411fb7fcb7ac4a9e5b6f/node_modules/@electric-sql/pglite/dist/chunk-DFZEZSL3.js:1:14332)
+      at z.Ae (file:///C:/Users/naman/AppData/Local/Temp/mb-guest-pglite-eb71ba10991e411fb7fcb7ac4a9e5b6f/node_modules/@electric-sql/pglite/dist/chunk-GE4YWJAD.js:5:1759)
+      at file:///C:/Users/naman/AppData/Local/Temp/mb-guest-pglite-eb71ba10991e411fb7fcb7ac4a9e5b6f/node_modules/@electric-sql/pglite/dist/chunk-GE4YWJAD.js:5:1151
+      at wasm://wasm/0241bbbe:wasm-function[11422]:0x565b8b
+      at wasm://wasm/0241bbbe:wasm-function[3764]:0x22c9dc
+      at wasm://wasm/0241bbbe:wasm-function[3805]:0x233356
+      at wasm://wasm/0241bbbe:wasm-function[3815]:0x23358b
+      at wasm://wasm/0241bbbe:wasm-function[10408]:0x5137a4 {
+    length: 91,
+    severity: 'ERROR',
+    code: '42601',
+    detail: undefined,
+    hint: undefined,
+    position: '1',
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: undefined,
+    table: undefined,
+    column: undefined,
+    dataType: undefined,
+    constraint: undefined,
+    file: 'scan.l',
+    line: '1215',
+    routine: 'scanner_yyerror',
+    query: "Get-Content supabase/activation-preflight.sql-- A single read-only result for CLI-based reconciliation. No customer rows or credentials.\r\nWITH relations AS (\r\n  SELECT c.oid, c.relname, c.relrowsecurity, c.relforcerowsecurity\r\n  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace\r\n  WHERE n.nspname = 'public' AND c.relname IN\r\n    ('products', 'product_variants', 'shipping_rules', 'orders', 'order_items')\r\n), role_names AS (\r\n  SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')\r\n)\r\nSELECT jsonb_build_object(\r\n  'tables', (SELECT jsonb_agg(to_jsonb(r) - 'oid' ORDER BY r.relname) FROM relations r),\r\n  'columns', (SELECT jsonb_agg(jsonb_build_object('table', r.relname, 'column', a.attname,\r\n        'type', format_type(a.atttypid, a.atttypmod), 'required', a.attnotnull,\r\n        'default', pg_get_expr(d.adbin, d.adrelid)) ORDER BY r.relname, a.attnum)\r\n    FROM relations r JOIN pg_attribute a ON a.attrelid = r.oid\r\n    LEFT JOIN pg_attrdef d ON d.adrelid = r.oid AND d.adnum = a.attnum\r\n    WHERE a.attnum > 0 AND NOT a.attisdropped),\r\n  'policies', (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.schemaname, p.tablename, p.policyname)\r\n    FROM pg_policies p WHERE p.schemaname IN ('public', 'storage')),\r\n  'effective_table_grants', (SELECT jsonb_agg(jsonb_build_object('table', r.relname, 'role', rn.rolname,\r\n    'privilege', v.privilege, 'granted', has_table_privilege(rn.rolname, r.oid, v.privilege))\r\n    ORDER BY r.relname, rn.rolname, v.privilege)\r\n    FROM relations r CROSS JOIN role_names rn CROSS JOIN\r\n      (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) v(privilege)),\r\n  'column_acl', (SELECT jsonb_agg(jsonb_build_object('table', r.relname, 'column', a.attname, 'acl', a.attacl))\r\n    FROM relations r JOIN pg_attribute a ON a.attrelid = r.oid\r\n    WHERE a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL),\r\n  'constraints', (SELECT jsonb_agg(jsonb_build_object('table', r.relname, 'name', c.conname,\r\n    'validated', c.convalidated, 'definition', pg_get_constraintdef(c.oid)) ORDER BY r.relname, c.conname)\r\n    FROM relations r JOIN pg_constraint c ON c.conrelid = r.oid),\r\n  'indexes', (SELECT jsonb_agg(to_jsonb(i) ORDER BY i.tablename, i.indexname) FROM pg_indexes i\r\n    WHERE i.schemaname IN ('public', 'mb_private') AND (i.schemaname = 'mb_private' OR i.tablename IN (SELECT relname FROM relations))),\r\n  'functions', (SELECT jsonb_agg(jsonb_build_object('name', p.oid::regprocedure::text,\r\n    'security_definer', p.prosecdef, 'acl', p.proacl) ORDER BY p.oid::regprocedure::text)\r\n    FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid\r\n    WHERE n.nspname = 'public' AND (left(p.proname, 3) = 'mb_' OR p.proname = 'rls_auto_enable')),\r\n  'markers', jsonb_build_object(\r\n    'migration_history', to_regclass('supabase_migrations.schema_migrations') IS NOT NULL,\r\n    'administrators', to_regclass('mb_private.administrators') IS NOT NULL,\r\n    'delivery_pincodes', to_regclass('mb_private.delivery_pincodes') IS NOT NULL,\r\n    'tracking_budget', to_regclass('mb_private.tracking_budget') IS NOT NULL,\r\n    'payment_captures', to_regclass('mb_private.payment_captures') IS NOT NULL),\r\n  'buckets', (SELECT jsonb_agg(jsonb_build_object('id', id, 'public', public,\r\n      'file_size_limit', file_size_limit, 'allowed_mime_types', allowed_mime_types) ORDER BY id)\r\n    FROM storage.buckets),\r\n  'order_status_counts', (SELECT jsonb_agg(to_jsonb(status_counts))\r\n    FROM (SELECT order_status, payment_method, payment_status, count(*) AS records\r\n          FROM public.orders GROUP BY order_status, payment_method, payment_status) status_counts),\r\n  'inventory_review', (SELECT jsonb_build_object(\r\n    'null_stock', count(*) FILTER (WHERE stock_qty IS NULL),\r\n    'negative_stock', count(*) FILTER (WHERE stock_qty < 0),\r\n    'min_price', min(price), 'max_price', max(price))\r\n    FROM public.product_variants),\r\n  'record_counts', jsonb_build_object(\r\n    'products', (SELECT count(*) FROM public.products),\r\n    'active_products', (SELECT count(*) FROM public.products WHERE is_active IS TRUE),\r\n    'variants', (SELECT count(*) FROM public.product_variants),\r\n    'shipping_rules', (SELECT count(*) FROM public.shipping_rules),\r\n    'orders', (SELECT count(*) FROM public.orders),\r\n    'order_items', (SELECT count(*) FROM public.order_items))\r\n) AS activation_preflight;\r\n",
+    params: [],
+    queryOptions: undefined
+  }
