@@ -1,2 +1,0 @@
-﻿Defect ID,Requirement ID,Test case ID,Module,Description,Reproduction,Expected,Actual,Severity,Priority,Evidence,Possible cause,Recommendation,Status
-DEF-001,RQ-MIG,QA-D01,Release database preflight,Preflight script is invalid SQL at approved revision,Run existing migration 001 PGlite fixture and inspect preflight line 1,Preflight returns read-only metadata,SQLSTATE 42601 near Get,Medium,High,EV-02 logs/database-tests.txt,PowerShell Get-Content text prepended to first SQL comment,Remove stray prefix in a separately authorized change and rerun full regression,Open
