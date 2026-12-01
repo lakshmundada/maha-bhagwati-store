@@ -1,7 +1,5 @@
 # Maha Bhagwati testing report
 
-This guide summarizes the 1 December 2026 run on branch4 at revision `d5bab017ee773aeb48c9233943062fc22bbd1548`. It groups the existing cases by what they check. The [case sheet](TEST_CASES.csv) identifies where each case ran, so a business rule tested in SQL can be distinguished from a browser workflow.
-
 ## Unit Testing
 
 Unit tests check a small function by giving it a known input and comparing the return value with an expected result. We used Node.js and its built-in test runner to check storefront rules quickly without starting the website or connecting to a database.
@@ -17,6 +15,26 @@ Examples:
 - The image validator accepted a PNG-signature buffer exactly at 5 MiB and rejected one byte over the limit.
 
 These tests check function behavior. The exact image-size test did not send an authenticated upload over HTTP. [Unit runner log](logs/automated-tests.txt) · [Supplemental image results](database-evidence/isolated-observations.txt)
+
+### Test code and recorded output
+
+Excerpt from `tests/backend-validation.test.mjs:9-15`.
+
+~~~js
+test("cart checks reject invalid and duplicate variant quantities", () => {
+  assert.deepEqual(parseCartCheckLines([{ variantId, quantity: 1 }]), [{ variantId, quantity: 1 }]);
+  for (const quantity of [0, -1, 1.5, Infinity, "1", 10000]) {
+    assert.equal(parseCartCheckLines([{ variantId, quantity }]), null);
+  }
+  assert.equal(parseCartCheckLines([{ variantId, quantity: 1 }, { variantId: variantId.toUpperCase(), quantity: 1 }]), null);
+});
+~~~
+
+Recorded output. [Original log](logs/automated-tests.txt)
+
+~~~text
+✔ cart checks reject invalid and duplicate variant quantities (14.321ms)
+~~~
 
 ## Functional Testing
 
@@ -34,6 +52,28 @@ Examples:
 
 The browser used a synthetic catalogue with one available pack in the product tested. SQL results establish the behavior of the tested routines. Signed-in admin workflows on the hosted site and client approval remain outstanding. [Browser log](logs/browser-loopback.txt) · [Cart screenshot](screenshots/cart-fixture-desktop.png) · [Migration test file](../../tests/supabase-migrations.test.mjs) · [Shipping observations](database-evidence/isolated-observations.txt)
 
+### Test code and recorded output
+
+Excerpt from `.netlify/qa-browser.cjs:54-62` (local-only harness).
+
+~~~js
+ await run("variant-and-cart",async()=>{
+  await go("/products/qa-fixture-chutney");await has("250 g");
+  const click=async literal=>evalJS("Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==="+JSON.stringify(literal)+")?.click()");
+  await click("Add to Cart");await has("Your Cart");
+  await until(()=>evalJS("!!document.querySelector('[aria-label=\"Quantity: 1\"]')"));
+  await evalJS("document.querySelector('[aria-label^=\"Increase QA\"]')?.click()");await until(()=>evalJS("!!document.querySelector('[aria-label=\"Quantity: 2\"]')"));
+  await screenshot("cart-fixture-desktop");
+  await evalJS("document.querySelector('[aria-label^=\"Remove QA\"]')?.click()");await has("Your cart is empty");
+ });
+~~~
+
+Recorded output. [Original log](logs/browser-loopback.txt)
+
+~~~text
+{"name":"variant-and-cart","status":"Pass"}
+~~~
+
 ## Integration Testing
 
 Integration tests check whether two parts exchange data and work together. Maha Bhagwati uses this kind of testing for browser-to-server requests and for operations that touch both order and inventory records.
@@ -49,6 +89,24 @@ Examples:
 - TypeScript, ESLint and the complete offline Netlify adapter build passed as release checks.
 
 The loopback server used a mock catalogue, and PGlite used stubbed Auth and Storage roles. These checks leave real provider integration, authorized Storage upload, cross-browser coverage and private hosted smoke tests open. [Browser requests](logs/browser-loopback.txt) · [Malformed form screenshot](screenshots/guest-status-malformed.png) · [Database runner](logs/database-tests.txt) · [Build log](logs/production-build.txt)
+
+### Test code and recorded output
+
+Excerpt from `.netlify/qa-browser.cjs:71-75` (local-only harness).
+
+~~~js
+  await evalJS("document.querySelector('[name=reference]').value='invalid';document.querySelector('[name=mobile]').value='123';document.querySelector('form').requestSubmit()");
+  await has("Enter a valid order reference and Indian mobile number.");
+  const post=response.find(r=>r.method==="POST"&&r.path==="/order-status");
+  assert.ok(post&&/private|no-store/.test(post.cache??""));
+  assert.equal(await evalJS("location.search"),"");
+~~~
+
+Recorded output. [Original log](logs/browser-loopback.txt)
+
+~~~text
+{"name":"guest-layout-and-post","status":"Pass"}
+~~~
 
 ## Database Testing
 
@@ -66,6 +124,29 @@ Examples:
 
 The existing database suite had three passing runner cases and one failure. The migration 001 test hit an invalid statement in the separate release preflight script. Independent sessions were unavailable, so simultaneous acceptance, cancellation, checkout retries and stock edits remain unverified. [Executable database tests](../../tests/supabase-migrations.test.mjs) · [Database runner output](logs/database-tests.txt) · [Rollback observations](database-evidence/isolated-observations.txt)
 
+### Test code and recorded output
+
+Excerpt from `.netlify/qa-supplement.mjs:103-112` (local-only harness).
+
+~~~js
+  assert.equal((await db.query("SELECT public.mb_manage_cod_order($1,'accept','',false) AS result",[before.id])).rows[0].result,null);
+  const within=await state();
+  assert.equal(within.stock_qty,0);
+  assert.equal(within.order_status,"CONFIRMED");
+  await assert.rejects(db.query("SELECT 1 / 0"),{code:"22012"});
+  await db.exec("ROLLBACK");
+  const after=await state();
+  assert.deepEqual(after,before);
+  const publicState=({order_status,stock_qty,events})=>({order_status,stock_qty,events});
+  console.log(JSON.stringify({before:publicState(before),within:publicState(within),after:publicState(after),forcedFailure:"22012"}));
+~~~
+
+Recorded output. [Original log](database-evidence/isolated-observations.txt)
+
+~~~text
+{"before":{"order_status":"PENDING_APPROVAL","stock_qty":1,"events":0},"within":{"order_status":"CONFIRMED","stock_qty":0,"events":1},"after":{"order_status":"PENDING_APPROVAL","stock_qty":1,"events":0},"forcedFailure":"22012"}
+~~~
+
 ## Security Testing
 
 Security tests check whether the application rejects actions or disclosures that a caller is not allowed to perform. We used headless Chrome for the signed-out route check, PGlite for database role and rate-limit assertions, and a local scan of generated public JavaScript.
@@ -82,34 +163,25 @@ Examples:
 
 The checks cover specific permissions and inputs. They leave real login/session refresh and revocation, dynamic SQL injection and script handling, and authenticated hosted behavior open. The JavaScript scan checked known credential shapes only. [Signed-out screenshot](screenshots/administrator-login-signed-out.png) · [Role and lookup tests](logs/database-tests.txt) · [Client scan log](logs/client-artifact-scan.txt)
 
-## Faculty demonstration guide
+### Test code and recorded output
 
-### Recommended viewing order
+Excerpt from `tests/supabase-migrations.test.mjs:230-236`.
 
-1. Open [TEST_EXECUTION_SUMMARY.md](TEST_EXECUTION_SUMMARY.md) for the results and known failure.
-2. Open [TEST_CASES.csv](TEST_CASES.csv), filter by testing type, and find `QA-I05` for stock deduction, `QA-D05` for rollback and `QA-D01` for the failure.
-3. Show the [cart screenshot](screenshots/cart-fixture-desktop.png) and the [rollback log](database-evidence/isolated-observations.txt).
+~~~js
+  const lookupBucket = "b".repeat(64);
+  for (let attempt = 1; attempt <= 11; attempt++) {
+    const { rows: [{ allowed }] } = await db.query(
+      "SELECT public.mb_consume_commerce_budget($1) AS allowed", [lookupBucket],
+    );
+    assert.equal(allowed, attempt <= 10);
+  }
+~~~
 
-### Two-minute explanation
+Recorded output. The runner reports the result of the enclosing test case. [Original log](logs/database-tests.txt)
 
-> We tested Maha Bhagwati at five levels. For unit testing we passed known values to small functions, including the function that rejects invalid cart quantities. Functional testing let us see the catalogue and cart work in Chrome on localhost. Integration testing checked that a form reached the server and displayed its validation response, and that checkout and order actions updated the right database records.
->
-> For database testing, we used an isolated PostgreSQL-compatible fixture called PGlite. A pending COD order left stock unchanged. Acceptance used the last unit, and a competing order could not use that unit in the next request. We also forced a transaction error after accepting an order. After rollback, the order was pending again, stock was back at one and the event was gone. These were sequential and rollback checks. We still need an experiment with two independent database sessions to demonstrate simultaneous requests.
->
-> In security testing, we confirmed that a signed-out browser reached the login screen, that unauthorized database roles could not change stock, and that the guest lookup rate budget denied the eleventh attempt. We recorded 40 passes and one failure out of 41 executed cases. The failure was in a release preflight SQL utility, which contained a stray PowerShell command. We kept the original error log and listed the hosted workflows and client approval still to be verified.
-
-### Ten viva questions
-
-1. **What is a unit test?** It tests one small function with controlled inputs and expected outputs.
-2. **Give a functional test example.** Add a fixture pack to the cart, increase it to two, remove it, and confirm the cart is empty.
-3. **How does integration testing differ?** It checks a connection between parts, such as the browser sending the lookup form and showing the server's response.
-4. **Why use PGlite?** It runs PostgreSQL-style SQL locally against synthetic data, so we can verify transactions and constraints without touching live orders.
-5. **What is a boundary value?** An input at or near a limit. We tested ₹998.99, ₹999 and ₹999.01 around free shipping.
-6. **What did the rollback test prove?** The observed transaction reversed the order status, inventory deduction and event together after an error.
-7. **Did you test two administrators accepting simultaneously?** No. The recorded acceptance and cancellation replays were sequential. The independent-session cases are blocked.
-8. **What security result can you demonstrate?** The fixture denied private database operations to unauthorized roles and denied the eleventh rate-budget attempt.
-9. **What failed?** The release preflight utility failed to parse because its first line contained a stray PowerShell command.
-10. **Why is 97.6% the pass rate?** It is 40 passes divided by 41 executed cases. Blocked and untested cases stay in the report and are excluded from that denominator.
+~~~text
+✔ COD approval migration preserves legacy stock and enforces the managed lifecycle (27215.9337ms)
+~~~
 
 ### Commands from the recorded run
 

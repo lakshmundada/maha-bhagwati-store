@@ -27,8 +27,42 @@ Chrome verified catalogue filtering, cart changes, the signed-out administrator 
 
 **Open defect DEF-001 (QA-D01).** The release preflight SQL failed with SQLSTATE `42601` because a PowerShell `Get-Content` command was prepended to its first line. This is a failure of the separate preflight utility exercised by the migration 001 test. The other three cases in that database runner passed. The defect remains unfixed. [Original failure log](logs/database-tests.txt)
 
+## Representative commands and recorded output
+
+~~~powershell
+node --test tests/backend-validation.test.mjs
+node --test tests/supabase-migrations.test.mjs
+~~~
+
+The unit runner recorded the following totals.
+
+~~~text
+ℹ tests 4
+ℹ pass 4
+ℹ fail 0
+~~~
+
+The migration runner recorded this result. These are runner totals, separate from the 55 mapped case records.
+
+~~~text
+ℹ tests 4
+ℹ pass 3
+ℹ fail 1
+  error: syntax error at or near "Get"
+~~~
+
+The Chrome output and release quality checks are also preserved.
+
+~~~text
+{"name":"variant-and-cart","status":"Pass"}
+{"name":"guest-layout-and-post","status":"Pass"}
+TypeScript exit code: 0
+Lint exit code: 0
+Build exit code: 0; elapsed seconds: 704.6707134
+~~~
+
+See the [testing report](TESTING_REPORT.md) for the code excerpts and the [case sheet](TEST_CASES.csv) for the recorded actual output and code reference for each case.
+
 ## Outstanding verification
 
 Independent database-session concurrency, signed-in hosted checks, real Auth session lifecycle, authenticated Storage uploads, cross-browser checks and client acceptance remain open. Dynamic SQL injection and script handling were not tested. The release recommendation remains **not ready for public release**.
-
-[Faculty testing guide](TESTING_REPORT.md)
