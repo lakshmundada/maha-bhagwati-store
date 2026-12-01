@@ -1,7 +1,5 @@
 # Industrial test plan
 
-Generated 2026-12-01T14:26:44+05:30 · branch4 · d5bab017ee773aeb48c9233943062fc22bbd1548
-
 Scope includes publicly accessible storefront paths, authenticated administrator paths, database constraints and COD business controls, guest lookup, packaging and release checks. Requirements come from the project handoff, release business rules and current implementation. Performance and UAT are QA acceptance activities with no invented service-level target or customer sign-off.
 
 | Environment | Coverage |
